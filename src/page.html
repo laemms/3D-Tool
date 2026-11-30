@@ -108,6 +108,10 @@ table{width:100%;border-collapse:collapse;font-size:14px}
 th,td{text-align:left;padding:8px 4px;border-bottom:1px solid var(--line)}th{color:var(--mute);font-weight:500;font-size:12.5px}
 td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 tr.on td{background:var(--soft)}
+.btn.small{min-height:32px;font-size:13px;padding:0 11px}
+.werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
+.werow p{margin:0}.werow .btn{flex-shrink:0}.warnc{color:#a1561a;font-weight:600}
+#rooms tr[data-i]{cursor:pointer}.wetag{font-weight:650;font-variant-numeric:tabular-nums}
 tr:last-child td{border-bottom:0;font-weight:700}
 .ok{color:var(--accent)}.no{color:var(--bad)}.warn{color:var(--warn)}
 .small{font-size:13px;color:var(--mute)}
@@ -193,7 +197,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   <button id="w-done">Fertig</button>
 </div>
 <div class="float opts" id="openbar" hidden>
-  <select id="o-typ" aria-label="Öffnungstyp"><option value="fenster">Fenster</option><option value="fenstertuer">Fenstertür</option><option value="innentuer">Innentür</option><option value="aussentuer">Außentür</option></select>
+  <select id="o-typ" aria-label="Öffnungstyp"><option value="fenster">Fenster</option><option value="fenstertuer">Fenstertür</option><option value="innentuer">Innentür</option><option value="aussentuer">Außentür</option><option value="wohnungstuer">Wohnungstür</option></select>
   <label for="o-b">Breite m</label><input id="o-b" inputmode="decimal" value="1,20">
   <label for="o-h">Höhe m</label><input id="o-h" inputmode="decimal" value="1,40">
   <label for="o-brh">Brüstung m</label><input id="o-brh" inputmode="decimal" value="0,90">
@@ -206,7 +210,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
     <button role="tab" data-tab="auswahl" aria-selected="true">Auswahl</button><button role="tab" data-tab="raeume" aria-selected="false">Räume</button><button role="tab" data-tab="pruefung" aria-selected="false" id="tab-pruef">Prüfung</button><button role="tab" data-tab="dach" aria-selected="false">Dach</button><button role="tab" data-tab="datei" aria-selected="false">Datei</button>
   </div>
   <section class="pane" data-pane="auswahl" id="props"><h2>Auswahl</h2><p class="lead">Wand, Öffnung oder Raum anklicken. Punkte lassen sich ziehen, Entf löscht, Strg+Z macht rückgängig.</p></section>
-  <section class="pane" data-pane="raeume" hidden><h2>Räume</h2><div id="rooms"></div></section>
+  <section class="pane" data-pane="raeume" hidden><h2>Räume</h2><div id="webar"></div><div id="rooms"></div></section>
   <section class="pane" data-pane="pruefung" id="pruefcard" hidden><h2 id="pruef-h">Prüfung</h2><div id="pruef"></div></section>
   <section class="pane" data-pane="dach" id="dachcard" hidden><h2>Dach</h2>
     <div class="gridlab">
@@ -247,7 +251,8 @@ const nf = (v, d = 2) => v == null || isNaN(v) ? '–' : Number(v).toLocaleStrin
 const num = s => { const v = parseFloat(String(s).replace(',', '.')); return isNaN(v) ? null : v; };
 const MODEL_VERSION = 4; // 2: Hilfskanten; 3: Querwand-Lücken; 4: Raumtrennung ohne Wand
 window.__gm = null;
-const st = { db: null, projects: {}, models: {}, pid: null, fid: null, floors: [], tool: 'sel', view: '2d', sel: null, chain: null, hover: null, drag: null, pan: null, vw: null, undo: [], redo: [], dirty: false, saveTimer: null, t3: null, lastDir: 0, tab: 'auswahl', lastSel: '' };
+const st = { rev: 0, db: null, projects: {}, models: {}, pid: null, fid: null, floors: [], tool: 'sel', view: '2d', sel: null, chain: null, hover: null, drag: null, pan: null, vw: null, undo: [], redo: [], dirty: false, saveTimer: null, t3: null, lastDir: 0, tab: 'auswahl', lastSel: '' };
+{ let d = false; Object.defineProperty(st, 'dirty', { get: () => d, set: v => { d = v; if (v) st.rev++; } }); } // jede Änderung erhöht die Revision
 
 /* ---------- Laden ---------- */
 function setSync(t, cls) { const e = $('sync'); e.textContent = t; e.className = 'sync ' + (cls || ''); }
@@ -261,7 +266,7 @@ async function init() {
     const tm = new Promise((_, rej) => setTimeout(() => rej(new Error('Zeitüberschreitung')), 10000));
     const [sp, sm] = await Promise.race([Promise.all([db.collection('projekte').get(), db.collection('modell').get()]), tm]);
     sp.docs.forEach(d => { const x = d.data(); if (x && x.id && Array.isArray(x.geschosse)) st.projects[x.id] = x; });
-    sm.docs.forEach(d => { const x = d.data(); if (x && x.id) st.models[x.id] = x; });
+    sm.docs.forEach(d => { const x = d.data(); if (x && x.id) st.models[x.id] = x; }); zusammensetzen(st.models);
     try { const fs = await db.doc('einstellungen/firma').get(); if (fs.exists) st.firma = (fs.data() || {}).firma || {}; } catch (e) { /* ohne Einstellungen weiter */ }
     setSync('Verbunden', 'ok');
   } catch (e) { setSync('Datenbank nicht erreichbar: ' + e.message, 'warn'); }
@@ -308,10 +313,15 @@ function change(fn) {
   st.undo.push({ fid: f.id, s: before }); if (st.undo.length > 80) st.undo.shift(); st.redo = [];
   f.g = g2; f.meta = GM.roomsWithMeta(f.g, f.meta).map(metaOf); st.dirty = true; scheduleSave(); refresh();
 }
-const metaOf = r => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, mitte: r.mitte, soll: (fl().meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
+const metaOf = r => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, we: r.we || '', mitte: r.mitte, soll: (fl().meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
 function undoRedo(from, to) { const e = from.pop(); if (!e) return; const f = st.floors.find(x => x.id === e.fid); if (!f) return; to.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); const o = JSON.parse(e.s); f.g = o.g; f.meta = o.meta; if (st.fid !== f.id) selectFloor(f.id); st.sel = null; st.dirty = true; scheduleSave(); refresh(); }
 function scheduleSave() { if (!st.db && !st.local) return; clearTimeout(st.saveTimer); setSync('Ungespeichert', 'warn'); st.saveTimer = setTimeout(save, 1500); }
 function modelDoc() { return GM.modelDoc(st.projects[st.pid], st.floors, MODEL_VERSION, st.dach); }
+/* Zwischenspeicher für abgeleitete Daten (Modell, Dach, Prüfung): gilt bis zur nächsten Änderung (st.rev), damit Auswahl, Zoom und
+   Mausbewegung im Mehrfamilienhaus nichts neu berechnen. Nur lesen: die Ergebnisse dürfen nicht verändert werden. */
+let memo = {};
+function cached(name, fn) { if (memo.rev !== st.rev || memo.pid !== st.pid || memo.floors !== st.floors || memo.dach !== st.dach) memo = { rev: st.rev, pid: st.pid, floors: st.floors, dach: st.dach }; if (!(name in memo)) memo[name] = fn(); return memo[name]; }
+const docC = () => cached('doc', modelDoc), dachC = () => cached('dach', () => GM.dach(docC(), st.dach || {})), pruefC = () => cached('pruef', () => GMIFC.pruefen(docC()));
 /* IFC: in den Übergabeordner der Bestandsaufnahme schreiben (lokaler Dateiserver der Claude-App, wie dort).
    Ohne Dateiserver: als ZIP herunterladen, weil der Download-Dienst .ifc nicht annimmt. */
 const strs = (v, out = []) => { if (typeof v === 'string') out.push(v); else if (Array.isArray(v)) v.forEach(x => strs(x, out)); else if (v && typeof v === 'object') Object.values(v).forEach(x => strs(x, out)); return out; };
@@ -370,12 +380,22 @@ async function exportIfc() {
   catch (e2) { info.textContent = why + ' Download ebenfalls nicht möglich: ' + ((e2 && (e2.message || e2.code)) || e2) + '.'; }
   $('ifc').disabled = false;
 }
+/* Speichern in der Datenbank: Raumkonturen werden nicht gespeichert (sie ergeben sich aus den Wänden). Passt das Modell nicht in ein
+   Dokument (großes Mehrfamilienhaus), liegt jedes Geschoss in einem eigenen Dokument modell/<Projekt>~<Geschoss>; das Hauptdokument verweist darauf. */
+const DOK_MAX = window.__dokMax || 230000;
+function kompakt(doc) { return { ...doc, geschosse: doc.geschosse.map(f => ({ ...f, raeume: f.raeume.map(({ kontur, ...r }) => r) })) }; }
+async function speichernDB(pid, doc) { const k = kompakt(doc), txt = JSON.stringify(k);
+  if (txt.length <= DOK_MAX) { await st.db.doc('modell/' + pid).set(k); return; }
+  for (const f of k.geschosse) { const tid = pid + '~' + f.id, t = { id: tid, teilVon: pid, geschoss: f }; if (JSON.stringify(t).length > DOK_MAX) throw new Error('Geschoss ' + f.name + ' ist zu groß für ein Dokument'); await st.db.doc('modell/' + tid).set(t); }
+  await st.db.doc('modell/' + pid).set({ ...k, geschosse: k.geschosse.map(f => ({ id: f.id, name: f.name, teil: pid + '~' + f.id })) }); }
+function zusammensetzen(models) { const teile = {}; for (const [id, m] of Object.entries(models)) if (m && m.teilVon) { teile[id] = m.geschoss; delete models[id]; }
+  for (const m of Object.values(models)) if (m && Array.isArray(m.geschosse) && m.geschosse.some(f => f.teil)) m.geschosse = m.geschosse.map(f => f.teil ? teile[f.teil] || { id: f.id, name: f.name, knoten: [], waende: [], oeffnungen: [], raeume: [] } : f); }
 async function save() {
   const p = st.projects[st.pid]; if ((!st.db && !st.local) || !p) return; clearTimeout(st.saveTimer); setSync('Speichert …');
   const doc = modelDoc();
   try { const t = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
     if (st.local) { const all = JSON.parse(localStorage.getItem(LSM) || '{}') || {}; all[p.id] = doc; localStorage.setItem(LSM, JSON.stringify(all)); st.models[p.id] = doc; st.dirty = false; setSync('Auf diesem Gerät gespeichert', 'ok'); $('saveinfo').textContent = 'Auf diesem Gerät gespeichert um ' + t + ' (wie die Bestandsaufnahme).'; return; }
-    if (JSON.stringify(doc).length > 240000) throw new Error('Modell zu groß für ein Dokument'); await st.db.doc('modell/' + p.id).set(doc); st.models[p.id] = doc; st.dirty = false; setSync('Gespeichert', 'ok'); $('saveinfo').textContent = 'Gespeichert unter modell/' + p.id + ' um ' + t + '.'; }
+    await speichernDB(p.id, doc); st.models[p.id] = doc; st.dirty = false; setSync('Gespeichert', 'ok'); $('saveinfo').textContent = 'Gespeichert unter modell/' + p.id + ' um ' + t + '.'; }
   catch (e) { setSync('Speichern fehlgeschlagen', 'warn'); $('saveinfo').textContent = 'Speichern fehlgeschlagen: ' + e.message; }
 }
 
@@ -485,7 +505,7 @@ function draw2d() {
   { // Punktraster 1 m (bei kleinem Maßstab 5 m) als Planblatt
     const m = st.vw.k * 1000 >= 14 ? 1000 : 5000, d = m * st.vw.k, ox = ((st.vw.ox % d) + d) % d, oy = ((st.vw.oy % d) + d) % d;
     s += `<defs><pattern id="raster" width="${d.toFixed(2)}" height="${d.toFixed(2)}" patternUnits="userSpaceOnUse" x="${ox.toFixed(2)}" y="${oy.toFixed(2)}"><circle cx="0" cy="0" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="0" r="1.1" fill="var(--dot)"/><circle cx="0" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/></pattern></defs><rect width="100%" height="100%" fill="url(#raster)"/>`; }
-  rooms.forEach(r => { const on = sel && sel.kind === 'room' && GM.inPoly(sel.mitte, r.kontur); s += `<polygon points="${P(r.kontur)}" fill="${on ? 'var(--soft)' : 'var(--room)'}"/>`; });
+  rooms.forEach(r => { const on = sel && sel.kind === 'room' && GM.inPoly(sel.mitte, r.kontur); s += `<polygon points="${P(r.kontur)}" fill="${on ? 'var(--soft)' : r.we ? weFarbe(r.we) : 'var(--room)'}"/>`; });
   const wallPoly = w => P(quad(N.get(w.a), N.get(w.b), w));
   g.waende.filter(w => !w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wallin)"/>`; });
   g.waende.filter(w => w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wall)"/>`; });
@@ -508,10 +528,14 @@ function draw2d() {
       const sh = aus ? ts + 18 / st.vw.k : ts - w.t - 18 / st.vw.k, P0 = toS([a.x + S[0] * sh, a.y + S[1] * sh]), P1 = toS([b.x + S[0] * sh, b.y + S[1] * sh]), ang = Math.atan2(P1[1] - P0[1], P1[0] - P0[0]) * 180 / Math.PI, fl = Math.abs(ang) > 90, mx = (P0[0] + P1[0]) / 2, my = (P0[1] + P1[1]) / 2;
       s += `<line x1="${P0[0].toFixed(1)}" y1="${P0[1].toFixed(1)}" x2="${P1[0].toFixed(1)}" y2="${P1[1].toFixed(1)}" stroke="var(--accent)" stroke-width="1.2"/><circle cx="${P0[0].toFixed(1)}" cy="${P0[1].toFixed(1)}" r="2.5" fill="var(--accent)"/><circle cx="${P1[0].toFixed(1)}" cy="${P1[1].toFixed(1)}" r="2.5" fill="var(--accent)"/>`;
       s += `<text x="${mx.toFixed(1)}" y="${my.toFixed(1)}" dy="${fl ? 15 : -6}" font-size="12.5" font-weight="650" fill="var(--accent)" text-anchor="middle" transform="rotate(${(fl ? ang + 180 : ang).toFixed(1)} ${mx.toFixed(1)} ${my.toFixed(1)})" style="font-variant-numeric:tabular-nums;paint-order:stroke" stroke="var(--paper)" stroke-width="3">${nf(L / 1000)} m</text>`; } } } }
-  if (st.dach && (st.dach.fenster || []).length) { const doc = modelDoc(), DA = GM.dach(doc, st.dach); // Dachfenster als Projektion im obersten Geschoss
+  if (st.dach && (st.dach.fenster || []).length) { const doc = docC(), DA = dachC(); // Dachfenster als Projektion im obersten Geschoss
     if (DA && DA.geschoss === f.id) { const o = GM.stapeln(doc.geschosse.map(x => ({ id: x.id, name: x.name, lageFrei: x.lageFrei, g: x })))[f.id] || { dx: 0, dy: 0 };
       DA.fenster.forEach(w => { s += `<polygon points="${P(w.ecken.map(c => [c[0] - o.dx, c[1] - o.dy]))}" fill="color-mix(in srgb,var(--win) 14%,transparent)" stroke="var(--win)" stroke-width="1.5" stroke-dasharray="5 3"/>`; }); } }
-  rooms.forEach(r => { const c = toS(GM.centroid(r.kontur)); s += `<text x="${c[0].toFixed(1)}" y="${(c[1] - 2).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="650" letter-spacing="-.01em" fill="var(--ink)">${esc(r.name)}</text><text x="${c[0].toFixed(1)}" y="${(c[1] + 15).toFixed(1)}" text-anchor="middle" font-size="12" fill="var(--mute)" style="font-variant-numeric:tabular-nums">${nf(r.flaeche_m2)} m²</text>`; });
+  // Raumbeschriftung je nach Platz auf dem Bildschirm: Name, Fläche, Wohneinheit (kleine Räume im großen Grundriss zeigen weniger)
+  rooms.forEach(r => { const c = toS(GM.centroid(r.kontur)), xs = r.kontur.map(q => q[0]), ys = r.kontur.map(q => q[1]), rw = (Math.max(...xs) - Math.min(...xs)) * st.vw.k, rh = (Math.max(...ys) - Math.min(...ys)) * st.vw.k;
+    if (rw < 34 || rh < 20) return; const zeilen = [['n', 13.5]]; if (rh >= 40 && rw >= 50) zeilen.push(['a', 12]); if (r.we && rh >= 58 && rw >= 44) zeilen.push(['w', 11.5]); const fs = Math.max(0.68, Math.min(1, (rw - 8) / (r.name.length * 7.6))); // Name passt in die Raumbreite
+    let y = c[1] - (zeilen.length - 1) * 8 + 4; for (const [k, sz] of zeilen) { const x = c[0].toFixed(1), yy = y.toFixed(1);
+      s += k === 'n' ? `<text x="${x}" y="${yy}" text-anchor="middle" font-size="${sz * fs}" font-weight="650" letter-spacing="-.01em" fill="var(--ink)">${esc(r.name)}</text>` : k === 'a' ? `<text x="${x}" y="${yy}" text-anchor="middle" font-size="${sz * fs}" fill="var(--mute)" style="font-variant-numeric:tabular-nums">${nf(r.flaeche_m2)} m²</text>` : `<text x="${x}" y="${yy}" text-anchor="middle" font-size="${sz * fs}" font-weight="600" fill="${weFarbe(r.we, 1)}">${esc(r.we)}</text>`; y += 16; } });
   if (st.tool === 'wall' && st.hover && st.snapInfo) st.snapInfo.guides.forEach(r => { const a = toS(r), b = toS(st.hover); s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="var(--sel)" stroke-width="1.2" stroke-dasharray="3 4"/>`; });
   if (st.tool === 'wall' && st.chain) { const pts = st.chain.pts.map(toS), last = st.chain.pts[st.chain.pts.length - 1]; if (st.hover) { const a = pts[pts.length - 1], h = toS(st.hover), dx = st.hover[0] - last[0], dy = st.hover[1] - last[1], L = Math.hypot(dx, dy), deg = ((Math.atan2(-dy, dx) * 180 / Math.PI) + 360) % 360, schief = L > 0 && Math.abs(deg / 90 - Math.round(deg / 90)) > 1e-3; s += `<line x1="${a[0]}" y1="${a[1]}" x2="${h[0]}" y2="${h[1]}" stroke="var(--sel)" stroke-width="2" stroke-dasharray="6 4"/><text x="${((a[0] + h[0]) / 2 + 8).toFixed(1)}" y="${((a[1] + h[1]) / 2 - 8).toFixed(1)}" font-size="14" font-weight="600" fill="var(--sel)" style="paint-order:stroke;stroke:var(--paper);stroke-width:4px">${nf(L / 1000)} m${schief ? '  ' + deg.toFixed(1).replace('.', ',') + '°' : ''}</text>`; } pts.forEach(c => { s += `<circle cx="${c[0]}" cy="${c[1]}" r="4" fill="var(--sel)"/>`; }); }
   if (st.tool !== 'sel' && st.hover) { const c = toS(st.hover), k = st.snapInfo ? st.snapInfo.kind : '', x = c[0].toFixed(1), y = c[1].toFixed(1);
@@ -525,7 +549,7 @@ function draw2d() {
 const DF = [['d-form', 'form'], ['d-neig', 'neigung', 1], ['d-first', 'first'], ['d-knie', 'kniestock', 10], ['d-ut', 'ueberTraufe', 10], ['d-uo', 'ueberOrtgang', 10], ['d-dicke', 'dicke', 10], ['d-bezug', 'bezug'], ['d-teile', 'teileModus']];
 /* Dachfenster (nur Modell und Nacharbeit-Liste; Raumtool übernimmt sie nicht) */
 function renderDachfenster() { const box = $('dfl'), d = st.dach || {}, fw = d.fenster || [];
-  const DA = st.pid ? GM.dach(modelDoc(), d) : null, liste = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); $('df-add').disabled = !liste.length;
+  const DA = st.pid ? dachC() : null, liste = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); $('df-add').disabled = !liste.length;
   if (!fw.length) { box.innerHTML = ''; return; }
   box.innerHTML = fw.map((w, i) => `<div class="df" data-i="${i}"><select data-k="flaeche" aria-label="Dachfläche">${liste.map(x => `<option value="${x.k}"${x.k === w.flaeche ? ' selected' : ''}>Dachfläche ${x.nr}: fällt nach ${x.richtung}, ${x.neigung}°, ${nf(x.flaeche_m2, 1)} m²</option>`).join('')}</select>
     <label>Breite cm<input data-k="breite" inputmode="decimal" value="${nfm((w.breite || 780) / 10)}"></label><label>Höhe cm<input data-k="hoehe" inputmode="decimal" value="${nfm((w.hoehe || 1180) / 10)}"></label>
@@ -537,25 +561,43 @@ function renderDachfenster() { const box = $('dfl'), d = st.dach || {}, fw = d.f
       f[i] = w; dachSet({ fenster: f }); })); });
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const f = [...(st.dach.fenster || [])]; f.splice(+b.dataset.del, 1); dachSet({ fenster: f }); }); }
 function dachSet(ch) { st.dach = { ...st.dach, ...ch, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); renderDachfenster(); if (st.view === 'haus') draw3d(); else if (st.view === '2d') draw2d(); }
-function renderNacharbeit() { if (st.tab !== 'datei' || !st.pid) return; let a = []; try { a = GMIFC.nacharbeit(modelDoc(), { nord: ((st.projects[st.pid] || {}).objekt || {}).nord }); } catch (e) { $('nach').textContent = 'Nicht möglich: ' + e.message; return; }
+function renderNacharbeit() { if (st.tab !== 'datei' || !st.pid) return; let a = []; try { a = cached('nach', () => GMIFC.nacharbeit(docC(), { nord: ((st.projects[st.pid] || {}).objekt || {}).nord })); } catch (e) { $('nach').textContent = 'Nicht möglich: ' + e.message; return; }
   $('nach').className = 'nach'; $('nach').innerHTML = a.map(x => `<h4>${esc(x.titel)}</h4><ul>${x.punkte.map(p => `<li>${esc(p)}</li>`).join('')}</ul>`).join(''); }
 function renderDach() { const d = st.dach || {}; for (const [id, k, f] of DF) { const el = $(id); if (document.activeElement === el) continue; el.value = f ? String(Math.round((d[k] || 0) / f * 10) / 10).replace('.', ',') : (d[k] || (k === 'teileModus' ? 'auto' : '')); }
   const walm = d.form === 'walm' || d.form === 'zelt'; $('d-first').disabled = walm || d.form === 'flach' || d.form === 'kein'; $('d-uo').disabled = walm || d.form === 'kein';
-  const r = st.pid ? GM.dach(modelDoc(), d) : null; $('d-info').textContent = r ? 'Traufe ' + (r.traufhoehe / 1000).toFixed(2).replace('.', ',') + ' m, First ' + (r.firsthoehe / 1000).toFixed(2).replace('.', ',') + ' m über ±0 (über ' + (st.floors.find(f => f.id === r.geschoss) || {}).name + '). ' + (r.teile && r.teile.length > 1 ? 'Grundriss in ' + r.teile.length + ' Dachteile zerlegt (Kehlen; schmale Anbauten mit Pult- oder Schleppdach).' : 'Grundriss: Außenumriss als Rechteck.') + (walm ? ' Walm: First längs, Überstand Traufe ringsum.' : '') + (r.bezug === 'boden' ? ' Wände und Räume des Dachgeschosses enden an der Dachunterseite.' : '') : 'Kein Dach im Modell.'; }
+  const r = st.pid ? dachC() : null; $('d-info').textContent = r ? 'Traufe ' + (r.traufhoehe / 1000).toFixed(2).replace('.', ',') + ' m, First ' + (r.firsthoehe / 1000).toFixed(2).replace('.', ',') + ' m über ±0 (über ' + (st.floors.find(f => f.id === r.geschoss) || {}).name + '). ' + (r.teile && r.teile.length > 1 ? 'Grundriss in ' + r.teile.length + ' Dachteile zerlegt (Kehlen; schmale Anbauten mit Pult- oder Schleppdach).' : 'Grundriss: Außenumriss als Rechteck.') + (walm ? ' Walm: First längs, Überstand Traufe ringsum.' : '') + (r.bezug === 'boden' ? ' Wände und Räume des Dachgeschosses enden an der Dachunterseite.' : '') : 'Kein Dach im Modell.'; }
 for (const [id, k, f] of DF) $(id).addEventListener('change', e => { const v = f ? num(e.target.value) : e.target.value; if (f && (v == null || v < 0)) { renderDach(); return; } st.dach = { ...st.dach, [k]: f ? Math.round(v * f) : v, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); if (st.view === 'haus') draw3d(); });
+function sidePanels() { if (st.sideT) return; st.sideT = setTimeout(() => { st.sideT = 0; renderDach(); if (st.tab === 'dach') renderDachfenster(); renderPruefung(); renderNacharbeit(); }, 0); }
 /* ---------- Prüfung (wie vor dem Raumtool-Import) ---------- */
 function renderPruefung() {
   const box = $('pruef'); if (!st.pid) { box.textContent = ''; return; } let list = [];
-  try { list = GMIFC.pruefen(modelDoc()); } catch (e) { box.textContent = 'Prüfung nicht möglich: ' + e.message; return; }
+  try { list = pruefC(); } catch (e) { box.textContent = 'Prüfung nicht möglich: ' + e.message; return; }
   const nw = list.filter(x => x.lv === 'warn').length; $('pruef-h').textContent = nw ? nw + (nw === 1 ? ' Punkt prüfen' : ' Punkte prüfen') : 'Prüfung';
   $('tab-pruef').innerHTML = 'Prüfung' + (nw ? '<span class="badge">' + nw + '</span>' : '');
   if (!list.length) { $('tab-pruef').textContent = 'Prüfung'; box.innerHTML = '<p class="lead">Alles in Ordnung: Wände ohne Überschneidung, Öffnungen in ihren Wänden, Räume wie in der Bestandsaufnahme.</p>'; return; }
-  box.innerHTML = list.map((x, i) => `<button class="pr ${x.lv}" data-i="${i}"><b>${esc(x.gname || '')}</b><span>${esc(x.text)}</span></button>`).join('');
+  if (box.__list === list && box.__alle === st.pruefAlle) return; box.__list = list; box.__alle = st.pruefAlle;
+  // Warnungen immer, Hinweise bis 12 (großes Mehrfamilienhaus), der Rest auf Klick
+  const zeig = list.map((x, i) => [x, i]).sort((a, b) => (a[0].lv === 'warn' ? 0 : 1) - (b[0].lv === 'warn' ? 0 : 1) || a[1] - b[1]), max = st.pruefAlle ? Infinity : list.filter(x => x.lv === 'warn').length + 12;
+  box.innerHTML = zeig.slice(0, max).map(([x, i]) => `<button class="pr ${x.lv}" data-i="${i}"><b>${esc(x.gname || '')}</b><span>${esc(x.text)}</span></button>`).join('') + (zeig.length > max ? `<button class="btn small" id="pr-mehr">${zeig.length - max} weitere Hinweise anzeigen</button>` : '');
+  if ($('pr-mehr')) $('pr-mehr').onclick = () => { st.pruefAlle = true; renderPruefung(); };
   box.querySelectorAll('button.pr').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; if (x.geschoss !== st.fid) selectFloor(x.geschoss); if (st.view !== '2d') setView('2d'); st.sel = x.sel || null; refresh(); });
 }
+/* Wohneinheiten: Farbe je WE (ruhige Töne, gleiche Helligkeit), Erkennen über Innentüren, Zuordnung von Hand im Raum */
+const weFarbe = (we, voll) => { const n = parseInt(String(we).replace(/\D/g, ''), 10) || 0, h = (n * 137.5 + 150) % 360; return voll ? `hsl(${h.toFixed(0)} 42% 38%)` : `hsl(${h.toFixed(0)} 55% 50% / .11)`; };
+const weSoll = () => ((st.projects[st.pid] || {}).objekt || {}).we || null;
+const weModus = () => weSoll() > 1 || st.floors.some(f => (f.meta || []).some(m => m.we));
+const weNorm = v => { v = String(v || '').trim(); if (!v) return ''; const m = v.match(/^(?:we\s*)?(\d{1,3})$/i); return m ? 'WE ' + m[1].padStart(2, '0') : v; };
+function renderWE() { const box = $('webar'); if (!weModus()) { box.innerHTML = ''; return; }
+  const ist = new Set(st.floors.flatMap(f => (f.meta || []).map(m => m.we).filter(Boolean))).size, soll = weSoll(), ok = soll ? ist === soll : ist > 0;
+  box.innerHTML = `<div class="werow"><p class="small">${ist ? `<b>${ist}</b> Wohneinheit${ist === 1 ? '' : 'en'} zugeordnet` : 'Noch keine Wohneinheiten zugeordnet'}${soll ? ` · laut Bestandsaufnahme ${soll}` : ''}${ok ? '' : ' <span class="warnc">prüfen</span>'}</p><button class="btn small" id="we-auto" title="Wohneinheiten aus den Innentüren erkennen">Erkennen</button></div>`;
+  $('we-auto').onclick = async () => { if (ist && !(await confirmBox('Die Wohneinheiten werden aus den Innentüren neu erkannt. Eigene Zuordnungen in allen Geschossen werden ersetzt.'))) return;
+    const lab = GM.wohneinheiten(st.floors.map(f => ({ id: f.id, g: f.g, meta: f.meta })), soll || 0);
+    st.floors.forEach((f, i) => { const rs = GM.roomsWithMeta(f.g, f.meta); if (!rs.length) return; st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); f.meta = rs.map((r, k) => ({ ...metaOf(r), we: lab[i][k] || '' })); });
+    st.redo = []; st.dirty = true; scheduleSave(); refresh(); }; }
 function renderRooms() {
-  const f = fl(); if (!f) return; const rs = GM.roomsWithMeta(f.g, f.meta), sum = rs.reduce((a, r) => a + r.flaeche_m2, 0);
-  $('rooms').innerHTML = rs.length ? `<table><thead><tr><th>Raum</th><th class="r">m²</th><th class="r">Bestand m²</th></tr></thead><tbody>${rs.map(r => { const m = f.meta.find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId), on = st.sel && st.sel.kind === 'room' && GM.inPoly(st.sel.mitte, r.kontur); return `<tr class="${on ? 'on' : ''}"><td>${esc(r.name)}</td><td class="r">${nf(r.flaeche_m2)}</td><td class="r">${m && m.soll != null ? nf(m.soll) : '–'}</td></tr>`; }).join('')}<tr><td><b>Summe</b></td><td class="r"><b>${nf(sum)}</b></td><td></td></tr></tbody></table>` : '<p class="small">Noch keine geschlossenen Räume. Mit „Wand“ eine Kontur zeichnen.</p>';
+  const f = fl(); if (!f) return; renderWE(); const rs = GM.roomsWithMeta(f.g, f.meta), sum = rs.reduce((a, r) => a + r.flaeche_m2, 0), we = weModus(), ord = rs.map((_, i) => i); if (we) ord.sort((a, b) => (rs[a].we || '~').localeCompare(rs[b].we || '~', 'de', { numeric: true }) || rs[a].name.localeCompare(rs[b].name, 'de'));
+  $('rooms').innerHTML = rs.length ? `<table><thead><tr><th>Raum</th>${we ? '<th>WE</th>' : ''}<th class="r">m²</th><th class="r">Bestand m²</th></tr></thead><tbody>${ord.map(i => { const r = rs[i]; const m = f.meta.find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId), on = st.sel && st.sel.kind === 'room' && GM.inPoly(st.sel.mitte, r.kontur); return `<tr class="${on ? 'on' : ''}" data-i="${i}"><td>${esc(r.name)}</td>${we ? `<td>${r.we ? `<span class="wetag" style="color:${weFarbe(r.we, 1)}">${esc(r.we.replace(/^WE\s*/, ''))}</span>` : (GM.istAllgemein(r) ? '<span class="small">allg.</span>' : '–')}</td>` : ''}<td class="r">${nf(r.flaeche_m2)}</td><td class="r">${m && m.soll != null ? nf(m.soll) : '–'}</td></tr>`; }).join('')}<tr><td><b>Summe</b></td>${we ? '<td></td>' : ''}<td class="r"><b>${nf(sum)}</b></td><td></td></tr></tbody></table>` : '<p class="small">Noch keine geschlossenen Räume. Mit „Wand“ eine Kontur zeichnen.</p>';
+  $('rooms').querySelectorAll('tr[data-i]').forEach(tr => tr.onclick = () => { const r = rs[+tr.dataset.i]; st.sel = { kind: 'room', mitte: r.mitte }; if (st.view !== '2d') setView('2d'); refresh(); });
 }
 function renderProps() {
   const f = fl(), el = $('props'), sel = st.sel; if (!f) return;
@@ -571,7 +613,7 @@ function renderProps() {
     $('p-flip').onclick = () => change(h => GM.edit.flipWall(h, w.id)); $('p-mid').onclick = () => change(h => GM.edit.setWall(h, w.id, { ts: w.t / 2 }));
     $('p-del').onclick = () => { st.sel = null; change(h => GM.edit.deleteWall(h, w.id)); }; return; }
   if (sel.kind === 'open') { const o = g.oeffnungen.find(x => x.id === sel.id); if (!o) { st.sel = null; return renderProps(); }
-    const T = [['fenster', 'Fenster'], ['fenstertuer', 'Fenstertür'], ['innentuer', 'Innentür'], ['aussentuer', 'Außentür']];
+    const T = [['fenster', 'Fenster'], ['fenstertuer', 'Fenstertür'], ['innentuer', 'Innentür'], ['aussentuer', 'Außentür'], ['wohnungstuer', 'Wohnungstür']];
     el.innerHTML = head('Öffnung') + `<div class="grid2"><label class="f">Typ<select id="p-typ">${T.map(([k, v]) => `<option value="${k}"${o.typ === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label><label class="f">Abstand vom Wandanfang m<input id="p-ab" inputmode="decimal" value="${nf(o.abstand / 1000, 3)}"></label>
       <label class="f">Breite m<input id="p-b" inputmode="decimal" value="${nf(o.breite / 1000, 3)}"></label><label class="f">Höhe m<input id="p-h" inputmode="decimal" value="${nf(o.hoehe / 1000, 3)}"></label><label class="f">Brüstung m<input id="p-brh" inputmode="decimal" value="${nf(o.brh / 1000, 3)}"></label></div>
       <div class="bar" style="margin-top:8px"><button class="danger" id="p-del">Öffnung löschen</button></div>`;
@@ -579,9 +621,9 @@ function renderProps() {
     [['p-ab', 'abstand'], ['p-b', 'breite'], ['p-h', 'hoehe'], ['p-brh', 'brh']].forEach(([id, k]) => { $(id).onchange = e => { const v = num(e.target.value); if (v != null && v >= 0) change(h => GM.edit.setOpening(h, o.id, { [k]: Math.round(v * 1000) })); }; });
     $('p-del').onclick = () => { st.sel = null; change(h => GM.edit.deleteOpening(h, o.id)); }; return; }
   if (sel.kind === 'room') { const r = GM.roomsWithMeta(g, f.meta).find(x => GM.inPoly(sel.mitte, x.kontur)); if (!r) { st.sel = null; return renderProps(); }
-    el.innerHTML = head('Raum') + `<div class="grid2"><label class="f" style="grid-column:1/-1">Name<input class="wide" id="p-n" value="${esc(r.name)}"></label><label class="f">Nutzung<input id="p-u" value="${esc(r.nutzung || '')}"></label><label class="f">Soll °C<input id="p-temp" inputmode="decimal" value="${r.temp == null ? '' : nf(r.temp, 0)}"></label><label class="f">Fläche m²<input value="${nf(r.flaeche_m2)}" disabled></label></div>`;
-    const upd = patch => { const rs = GM.roomsWithMeta(f.g, f.meta).map(metaOf), i = rs.findIndex(x => GM.inPoly(x.mitte, r.kontur)); if (i < 0) return; const before = JSON.stringify({ g: f.g, meta: f.meta }); st.undo.push({ fid: f.id, s: before }); st.redo = []; Object.assign(rs[i], patch); f.meta = rs; st.dirty = true; scheduleSave(); renderRooms(); draw2d(); updButtons(); };
-    $('p-n').onchange = e => upd({ name: e.target.value.trim() || r.name }); $('p-u').onchange = e => upd({ nutzung: e.target.value.trim() }); $('p-temp').onchange = e => upd({ temp: num(e.target.value) }); }
+    el.innerHTML = head('Raum') + `<div class="grid2"><label class="f" style="grid-column:1/-1">Name<input class="wide" id="p-n" value="${esc(r.name)}"></label><label class="f">Nutzung<input id="p-u" value="${esc(r.nutzung || '')}"></label><label class="f">Soll °C<input id="p-temp" inputmode="decimal" value="${r.temp == null ? '' : nf(r.temp, 0)}"></label><label class="f">Fläche m²<input value="${nf(r.flaeche_m2)}" disabled></label>${weModus() ? `<label class="f" style="grid-column:1/-1">Wohneinheit<input id="p-we" list="we-list" placeholder="${GM.istAllgemein(r) ? 'allgemein (keine)' : 'z. B. WE 03'}" value="${esc(r.we || '')}"><datalist id="we-list">${[...new Set(st.floors.flatMap(x => (x.meta || []).map(m => m.we).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).map(w => `<option value="${esc(w)}">`).join('')}</datalist></label>` : ''}</div>`;
+    const upd = patch => { const rs = GM.roomsWithMeta(f.g, f.meta).map(metaOf), i = rs.findIndex(x => GM.inPoly(x.mitte, r.kontur)); if (i < 0) return; const before = JSON.stringify({ g: f.g, meta: f.meta }); st.undo.push({ fid: f.id, s: before }); st.redo = []; Object.assign(rs[i], patch); f.meta = rs; st.dirty = true; scheduleSave(); renderRooms(); draw2d(); updButtons(); sidePanels(); };
+    $('p-n').onchange = e => upd({ name: e.target.value.trim() || r.name }); $('p-u').onchange = e => upd({ nutzung: e.target.value.trim() }); $('p-temp').onchange = e => upd({ temp: num(e.target.value) }); if ($('p-we')) $('p-we').onchange = e => upd({ we: weNorm(e.target.value) }); }
 }
 function updButtons() { $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; }
 function hintText() { $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht das Modell, Mausrad zoomt' : st.tool === 'wall' ? (st.chain ? 'Klicken oder Länge tippen, dann Enter oder Pfeiltaste. Rücktaste zurück, Esc beendet' : 'Ersten Punkt der Wand klicken') : st.tool === 'open' ? 'Wand anklicken, um Fenster oder Tür zu setzen' : 'Ziehen verschiebt den Plan, Mausrad zoomt, M blendet die Maße aus'; }
@@ -589,7 +631,7 @@ function hintText() { $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht d
 function setTab(t) { st.tab = t; document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== t; }); if (t === 'datei') renderNacharbeit(); if (t === 'dach') renderDachfenster(); }
 function selKey(x) { return x ? x.kind + ':' + (x.id || (x.mitte || []).join(',')) : ''; }
 function refresh(refit) { if (refit) st.vw = null; const f = fl(); if (!f) return;
-  const k = selKey(st.sel); if (k && k !== st.lastSel && st.tab !== 'auswahl' && !document.body.classList.contains('nopanel')) setTab('auswahl'); st.lastSel = k; st.view !== '2d' ? draw3d() : draw2d(); renderRooms(); renderDach(); if (st.tab === 'dach') renderDachfenster(); renderPruefung(); renderNacharbeit(); renderProps(); updButtons(); hintText(); $('wallbar').hidden = st.tool !== 'wall'; $('openbar').hidden = st.tool !== 'open'; }
+  const k = selKey(st.sel); if (k && k !== st.lastSel && st.tab !== 'auswahl' && !document.body.classList.contains('nopanel')) setTab('auswahl'); st.lastSel = k; st.view !== '2d' ? draw3d() : draw2d(); renderRooms(); sidePanels(); renderProps(); updButtons(); hintText(); $('wallbar').hidden = st.tool !== 'wall'; $('openbar').hidden = st.tool !== 'open'; }
 
 /* ---------- Zeiger ---------- */
 const svg = $('plan');
@@ -643,7 +685,7 @@ async function draw3d() {
   const mExt = new T.MeshLambertMaterial({ color: col('--w3e') }), mIn = new T.MeshLambertMaterial({ color: col('--w3i') }), mFl = new T.MeshLambertMaterial({ color: col('--room'), side: T.DoubleSide }), mWin = new T.MeshLambertMaterial({ color: col('--win'), transparent: true, opacity: 0.45 });
   const mSlab = new T.MeshLambertMaterial({ color: col('--w3i'), transparent: true, opacity: 0.55 }), mRoof = new T.MeshLambertMaterial({ color: col("--roof"), side: T.DoubleSide }); probe.remove();
   // Haus: alle Geschosse übereinander (wie im IFC), sonst nur das gewählte Geschoss
-  const haus = st.view === 'haus', doc = modelDoc(), stp = GM.stapeln(doc.geschosse.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
+  const haus = st.view === 'haus', doc = docC(), stp = GM.stapeln(doc.geschosse.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
   const DA = haus ? GM.dach(doc, st.dach) : null;
   const list = haus ? st.floors : [fl()]; let x0 = 1e12, z0 = 1e12, x1 = -1e12, z1 = -1e12, yTop = 0, yBot = 0;
   for (const f of list) {
@@ -687,7 +729,7 @@ function setTool(t) { if (st.chain) endChain(false); st.tool = t; st.hover = nul
 function setView(v) { st.view = v; $('v2d').setAttribute('aria-pressed', v === '2d'); $('v3d').setAttribute('aria-pressed', v === '3d'); $('vhaus').setAttribute('aria-pressed', v === 'haus'); $('plan').toggleAttribute('hidden', v !== '2d'); $('c3d').toggleAttribute('hidden', v === '2d'); $('zoombox').hidden = v !== '2d'; refresh(); }
 function confirmBox(text) { return new Promise(res => { const d = $('dlg'); $('dlg-t').textContent = text; d.showModal(); const done = v => { d.close(); $('dlg-yes').onclick = $('dlg-no').onclick = null; res(v); }; $('dlg-yes').onclick = () => done(true); $('dlg-no').onclick = () => done(false); }); }
 $('proj').addEventListener('change', e => { if (st.dirty) save(); selectProject(e.target.value); });
-$('df-add').addEventListener('click', () => { const DA = GM.dach(modelDoc(), st.dach || {}), l = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); if (!l.length) return;
+$('df-add').addEventListener('click', () => { const DA = dachC(), l = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); if (!l.length) return;
   const best = l.find(x => /Süd/.test(x.richtung)) || l[0]; dachSet({ fenster: [...((st.dach || {}).fenster || []), { flaeche: best.k, breite: 780, hoehe: 1180, unterkante: 1000, mitte: null }] }); });
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
 $('panel-t').addEventListener('click', () => { const off = document.body.classList.toggle('nopanel'); $('panel-t').setAttribute('aria-pressed', !off); try { localStorage.setItem('gm.panel', off ? '0' : '1'); } catch (e) {} if (st.view === '2d') refresh(true); else frame(); });
@@ -710,7 +752,7 @@ $('w-len').addEventListener('keydown', e => { const dir = { ArrowRight: 0, Arrow
   else if (e.key === 'Escape' && $('w-len').value) { e.preventDefault(); e.stopPropagation(); $('w-len').value = ''; $('w-len').blur(); } });
 function backChain() { const ch = st.chain; if (!ch) return; if (ch.segs.length) { undoRedo(st.undo, st.redo); st.redo.pop(); ch.segs.pop(); } ch.pts.pop(); st.chain = ch.pts.length ? ch : null; refresh(); }
 $('w-done').addEventListener('click', () => endChain(false));
-$('o-typ').addEventListener('change', e => { const d = { fenster: ['1,20', '1,40', '0,90'], fenstertuer: ['1,00', '2,10', '0,00'], innentuer: ['0,885', '2,01', '0,00'], aussentuer: ['1,01', '2,135', '0,00'] }[e.target.value]; $('o-b').value = d[0]; $('o-h').value = d[1]; $('o-brh').value = d[2]; });
+$('o-typ').addEventListener('change', e => { const d = { fenster: ['1,20', '1,40', '0,90'], fenstertuer: ['1,00', '2,10', '0,00'], innentuer: ['0,885', '2,01', '0,00'], aussentuer: ['1,01', '2,135', '0,00'], wohnungstuer: ['1,01', '2,135', '0,00'] }[e.target.value]; $('o-b').value = d[0]; $('o-h').value = d[1]; $('o-brh').value = d[2]; });
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
 $('reimport').addEventListener('click', async () => { if (!(await confirmBox('Das Modell dieses Projekts wird aus den Räumen der Bestandsaufnahme neu erzeugt. Eigene Änderungen am Modell gehen verloren.'))) return; st.floors = fromBA(st.projects[st.pid]); st.undo = []; st.redo = []; st.sel = null; st.dirty = true; scheduleSave(); refresh(true); });
 document.addEventListener('keydown', e => {
@@ -732,7 +774,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => { if (st.view === '2d') draw2d(); else frame(); }).observe($('fig'));
 window.addEventListener('pagehide', () => { if (st.dirty) save(); });
-window.__gm = { st, hit: p => hit(p), freeRect, frame }; // für Oberflächentests
+window.__gm = { st, hit: p => hit(p), freeRect, frame, refresh: f => refresh(f), draw2d: () => draw2d(), draw3d: () => draw3d(), setView: v => setView(v), selectFloor: id => selectFloor(id), modelDoc: () => modelDoc() }; // für Oberflächentests
 init();
 }
 </script>

@@ -1,0 +1,29 @@
+"""Speichern großer Modelle: Aufteilen in ein Dokument je Geschoss und Wiederzusammensetzen beim Laden (eigene Testdaten)."""
+import json, subprocess
+from playwright.sync_api import sync_playwright
+fx = json.loads(subprocess.check_output(['node', '/home/claude/3d-tool/tools/perf_fixture.js', 'Testhaus_D_MFH20']))
+def mock(models):
+    return r"""
+window.__dokMax = 30000; window.__store = {}; const FX = %s, MODELS = %s;
+window.claude = { use: async n => { if (n !== 'db') return null; return {
+  collection: c => ({ get: async () => ({ docs: c === 'projekte' ? [{ data: () => FX.projekt }] : c === 'modell' ? MODELS.map(m => ({ data: () => m })) : [] }) }),
+  doc: p => ({ set: async d => { window.__store[p] = JSON.parse(JSON.stringify(d)); }, get: async () => ({ exists: false }) }) }; } };
+""" % (json.dumps(fx), json.dumps(models))
+def offen(pw, models):
+    b = pw.chromium.launch(); pg = b.new_page(viewport={'width': 1400, 'height': 900}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', lambda r: r.fulfill(path='/tmp/nm/node_modules/three/build/three.min.js', content_type='application/javascript'))
+    pg.route('https://fonts.**', lambda r: r.abort()); pg.add_init_script(mock(models))
+    pg.goto('file:///home/claude/3d-tool/dist/gebaeudemodell.html'); pg.wait_for_function("window.__gm && __gm.st.vw", timeout=20000)
+    return b, pg, errs
+stand = lambda pg: pg.evaluate("({ raeume: __gm.st.floors.reduce((s, f) => s + GM.roomsWithMeta(f.g, f.meta).length, 0), we: new Set(__gm.st.floors.flatMap(f => f.meta.map(m => m.we).filter(Boolean))).size, waende: __gm.st.floors.reduce((s, f) => s + f.g.waende.length, 0) })")
+with sync_playwright() as pw:
+    b, pg, errs = offen(pw, [fx['modell']]); a = stand(pg)
+    pg.evaluate("__gm.st.dirty = true"); pg.click('#panel [data-tab="datei"]'); pg.click('#save'); pg.wait_for_timeout(600)
+    store = pg.evaluate('window.__store'); b.close()
+    teile = [k for k in store if '~' in k]; print('Gespeichert:', {k: len(json.dumps(v)) for k, v in store.items()})
+    assert len(teile) == 6 and all(len(json.dumps(store[k])) < 30000 for k in store), 'Aufteilung fehlt'
+    assert all('kontur' not in r for k in teile for r in store[k]['geschoss']['raeume'])
+    b, pg, errs2 = offen(pw, list(store.values())); c = stand(pg); b.close()
+    print('vorher', a, 'nachher', c); assert a == c and a['we'] == 20
+    print('Fehler:', errs + errs2); assert not errs and not errs2

@@ -108,6 +108,23 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Raumtrennung ohne Wand (offener Übergang) geht als 2-cm-Wand „Virtuelle Wand“ ins IFC: Raumtool 3D (K12) trennt
   Räume nur an Wänden, ignoriert `IfcVirtualElement` und Wände unter 2 cm (Test 25.11.2026). Kostet je Raum ~0,04 m².
 
+### Mehrfamilienhaus (bis 20 WE und mehr)
+
+- Wohneinheiten: Raumfeld `we` („WE 03“). `GM.wohneinheiten(floors, anzahl)` erkennt sie: allgemeine Räume (unbeheizt, Treppenhaus,
+  Keller, Technik …, `GM.istAllgemein`) gehören zu keiner Wohnung; sonst hängen Räume über Innentüren und Raumtrennungen ohne Wand
+  zusammen (jede Wandkante grenzt an höchstens zwei Räume). Wohnungs- und Außentüren trennen. Nummern: Geschosse von unten, im
+  Geschoss von links nach rechts. Bei 1 WE laut Bestandsaufnahme (`objekt.we`) alle Wohnräume in WE 01. Zuordnung im Raum von Hand
+  änderbar („3“ wird „WE 03“), Räume-Tab: „Erkennen“, Tabelle nach WE sortiert, Grundriss je WE getönt.
+- Öffnungstyp `wohnungstuer` (IfcDoor, nicht außen). IFC: je WE eine IfcZone (Beschreibung „Wohneinheit“) und Pset
+  `Gebaeudemodell.Wohneinheit` am Raum. Prüfung: WE-Anzahl gegen `objekt.we`, Wohnräume ohne WE. Nacharbeit: Liste der WE mit Räumen.
+- Leistung: abgeleitete Daten (Modell, Dach, Prüfung, Nacharbeit) werden je Revision (`st.rev`, steigt mit `st.dirty = true`)
+  zwischengespeichert; Seitenleiste wird eine Aufgabe nach dem Zeichnen aufgebaut. Raumbeschriftung je nach Platz am Bildschirm.
+  Prüfliste zeigt Warnungen und 12 Hinweise, Rest auf Klick.
+- Speichern: ohne Raumkonturen; über 230 kB je Geschoss ein Dokument `modell/<Projekt>~<Geschoss>`, Hauptdokument verweist (`teil`).
+- Tests: Testhaus D (20 WE, EG + 4 OG) und E (24 WE, 46 m, 3 Geschosse); `test/perf_test.py [Testhaus]` mit Budgets
+  (Laden < 1,5 s, Neuzeichnen < 40 ms, Maus < 16 ms, Haus < 400 ms, IFC < 1,5 s), `test/speicher_test.py` (Aufteilen/Zusammensetzen).
+  Gemessen 30.11.2026 (Chromium headless, Software-GL): Neuzeichnen 5–18 ms, Maus 5–7 ms, Haus 60–90 ms, IFC 60–80 ms (≈ 1 MB).
+
 ## Betrieb
 
 - **Lokal (Standard bei Chris):** `gebaeudemodell.html` liegt neben `index.html` des Bestandsaufnahme-Tools im Ordner

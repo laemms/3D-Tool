@@ -219,7 +219,7 @@
   function roomsWithMeta(g, meta) {
     const used = new Set(), names = new Set((meta || []).map(x => x.name)); let k = 0;
     const fresh = () => { do k++; while (names.has('Raum ' + k)); names.add('Raum ' + k); return 'Raum ' + k; };
-    return rooms(g).map(r => { const m = (meta || []).find(x => !used.has(x) && x.mitte && inPoly(x.mitte, r.achse)); if (!m && r.flaeche_m2 < MIN_RAUM) return null; if (m) used.add(m); const c = centroid(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
+    return rooms(g).map(r => { const m = (meta || []).find(x => !used.has(x) && x.mitte && inPoly(x.mitte, r.achse)); if (!m && r.flaeche_m2 < MIN_RAUM) return null; if (m) used.add(m); const c = centroid(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, we: m ? m.we || '' : '', mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
   }
 
 
@@ -331,11 +331,11 @@
       const r = syncFromBA(p, f, { knoten: x.knoten || [], waende: x.waende || [], oeffnungen: x.oeffnungen || [] }, x.raeume || []);
       return { id: f.id, name: f.name || 'Geschoss', h: x.geschossHoehe_mm || Math.round((f.geschossHoehe || 2.8) * 1000), g: fixOpenings(r.g), meta: r.meta, geoAlt: !!(x.baGeo && x.baGeo !== geoKey(f)) }; });
   }
-  const metaOf = (r, meta) => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, mitte: r.mitte, soll: ((meta || []).find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
+  const metaOf = (r, meta) => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, we: r.we || '', mitte: r.mitte, soll: ((meta || []).find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
   /* Exportdokument: Höhen immer aus der Bestandsaufnahme (Höhenmodell wie Raumtool 3D), Raumhöhe je Raum, sonst lichte Höhe des Geschosses */
   function modelDoc(p, floors, version, dachP) {
     const hz = hoehen(p), mm = v => (v == null ? null : Math.round(v * 1000)), f0 = p.geschosse[0] || {};
-    return { id: p.id, projektName: p.name || '', version, quelle: 'Gebäudemodell', geaendert: Date.now(), bodenplatte_mm: f0.bodenD > 0 ? Math.round(f0.bodenD * 10) : null, dach: dachP || null,
+    return { id: p.id, projektName: p.name || '', version, quelle: 'Gebäudemodell', objekt: { we: (p.objekt || {}).we ?? null, typ: (p.objekt || {}).typ || '' }, geaendert: Date.now(), bodenplatte_mm: f0.bodenD > 0 ? Math.round(f0.bodenD * 10) : null, dach: dachP || null,
       geschosse: floors.map(f => { const rs = roomsWithMeta(f.g, f.meta), bf = p.geschosse.find(x => x.id === f.id) || {}, h = hz.find(x => x.id === f.id);
         const raeume = rs.map(r => { const q = (bf.raeume || []).find(x => x.id === r.bestandsaufnahmeId); return { ...metaOf(r, f.meta), hoehe_mm: q && q.hoehe > 0 ? mm(q.hoehe) : null, flaeche_m2: Math.round(r.flaeche_m2 * 100) / 100, kontur: r.kontur }; });
         /* Decke als eine Platte über allen Räumen: haben alle Räume dieselbe Höhe, liegt die Rohdecke direkt darauf
@@ -532,6 +532,34 @@
     // mehrere Dachteile: höchste Unterseite der Teile, die den Punkt überdecken (Kehlen = Maximum)
     const z = DA.teile.filter(T => x >= T.fp[0] - 1 && x <= T.fp[2] + 1 && y >= T.fp[1] - 1 && y <= T.fp[3] + 1).map(T => Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)));
     return z.length ? Math.max(...z) : Infinity; }
-  const api = { umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, inPoly, ptsOf };
+  /* ---- Wohneinheiten (Mehrfamilienhaus) ----
+     Allgemeine Räume (unbeheizt, Treppenhaus, Keller, Technik …) gehören zu keiner Wohnung. Die übrigen Räume eines Geschosses hängen
+     zusammen, wenn eine Innentür oder eine Raumtrennung ohne Wand zwischen ihnen liegt (jede Wandkante grenzt an höchstens zwei Räume).
+     Wohnungstüren und Außentüren trennen. Zusammenhängende Gruppen mit Wohnraum oder ab 20 m² werden zu WE 01, WE 02 … (Geschosse von unten,
+     im Geschoss von links nach rechts, dann von oben nach unten). Bei einer Wohneinheit laut Bestandsaufnahme: alle Wohnräume in WE 01. */
+  const ALLG = /treppen|keller|technik|heiz(ungs)?raum|hausflur|hauseingang|waschk|trocken|garage|aufzug|müll|fahrrad|kinderwagen|hausanschluss|lager|dachboden|spitzboden/i;
+  const istAllgemein = r => r.beheizt === 'nein' || ALLG.test((r.name || '') + ' ' + (r.nutzung || ''));
+  function wohneinheiten(floors, anzahl) { // floors: [{ id, g, meta }] von unten nach oben; Ergebnis je Geschoss: WE-Bezeichnung je Raum (Reihenfolge wie roomsWithMeta)
+    const out = [], gruppen = [];
+    floors.forEach((f, fi) => { const rs = roomsWithMeta(f.g, f.meta), lab = rs.map(() => ''); out.push(lab); if (!rs.length) return;
+      if (anzahl === 1) { rs.forEach((r, i) => { if (!istAllgemein(r)) gruppen.push({ fi, idx: [i], eins: true }); }); return; }
+      const par = rs.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), uni = (a, b) => { par[find(a)] = find(b); };
+      const anWand = new Map(); rs.forEach((r, i) => r.waende.forEach(w => { if (!anWand.has(w)) anWand.set(w, []); anWand.get(w).push(i); }));
+      const tueren = new Set((f.g.oeffnungen || []).filter(o => o.typ === 'innentuer').map(o => o.wand));
+      for (const w of f.g.waende) { const ii = anWand.get(w.id); if (!ii || ii.length !== 2 || istAllgemein(rs[ii[0]]) || istAllgemein(rs[ii[1]])) continue; if (isHilf(w) || tueren.has(w.id)) uni(ii[0], ii[1]); }
+      const comp = new Map(); rs.forEach((r, i) => { if (istAllgemein(r)) return; const k = find(i); if (!comp.has(k)) comp.set(k, []); comp.get(k).push(i); });
+      for (const idx of comp.values()) { const A = idx.reduce((s, i) => s + rs[i].flaeche_m2, 0), wohn = idx.some(i => /wohn|schlaf|kind|küche|kueche|essen|zimmer/i.test(rs[i].name + ' ' + rs[i].nutzung));
+        if (!wohn && A < 20) continue; const c = idx.reduce((s, i) => [s[0] + rs[i].mitte[0] * rs[i].flaeche_m2, s[1] + rs[i].mitte[1] * rs[i].flaeche_m2], [0, 0]).map(v => v / A); gruppen.push({ fi, idx, c }); } });
+    if (anzahl === 1) { gruppen.forEach(g => g.idx.forEach(i => { out[g.fi][i] = 'WE 01'; })); return out; }
+    gruppen.sort((a, b) => a.fi - b.fi || (Math.abs(a.c[0] - b.c[0]) > 1500 ? a.c[0] - b.c[0] : a.c[1] - b.c[1]));
+    gruppen.forEach((g, k) => g.idx.forEach(i => { out[g.fi][i] = 'WE ' + String(k + 1).padStart(2, '0'); }));
+    return out;
+  }
+  // Liste der Wohneinheiten aus einem Exportdokument: [{ we, raeume: [{ geschoss, name, flaeche_m2 }], flaeche_m2 }]
+  function weListe(doc) { const m = new Map();
+    for (const f of doc.geschosse || []) for (const r of roomsWithMeta(f, f.raeume)) { if (!r.we) continue; if (!m.has(r.we)) m.set(r.we, { we: r.we, raeume: [], flaeche_m2: 0 }); const e = m.get(r.we); e.raeume.push({ geschoss: f.name, name: r.name, flaeche_m2: r.flaeche_m2 }); e.flaeche_m2 += r.flaeche_m2; }
+    return [...m.values()].sort((a, b) => a.we.localeCompare(b.we, 'de', { numeric: true })); }
+
+  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, inPoly, ptsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GM = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

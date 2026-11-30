@@ -85,7 +85,7 @@
     z = 0; for (let i = iEG - 1; i >= 0; i--) { z -= fs[i].geschossHoehe_mm || 2800; elev[i] = z; }
     fs.forEach((f, i) => { if (f.niveau_mm != null) elev[i] = f.niveau_mm; }); // Höhenmodell der Bestandsaufnahme (OKFF)
     const storeys = [], mat = {}, matOf = (t, sense, off) => { const k = t + '|' + sense + '|' + off; if (!mat[k]) mat[k] = E(`IFCMATERIALLAYERSETUSAGE(${E(`IFCMATERIALLAYERSET((${E(`IFCMATERIALLAYER(${E(`IFCMATERIAL(${S('Wand ' + CM(t) + ' cm')})`)},${M(t)},$)`)}),${S('Wand ' + CM(t) + ' cm')})`)},.AXIS2.,.${sense}.,${M(off)})`); return mat[k]; }, matRel = new Map();
-    let raumNr = 0; const ZON = {};
+    let raumNr = 0; const ZON = {}, WEZ = {};
     // Geschosse übereinander stellen (wie die Bestandsaufnahme beim IFC- und DXF-Export)
     const stp = opts.stapeln === false ? {} : GM.stapeln(fs.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: { knoten: f.knoten || [], waende: f.waende || [] } })));
     const DA = model.dach ? GM.dach(model, model.dach) : null;
@@ -127,15 +127,15 @@
         const mu = matOf(w.t, 'POSITIVE', -ts); if (!matRel.has(mu)) matRel.set(mu, []); matRel.get(mu).push(wall);
         PS(wall, 'Pset_WallCommon', [['IsExternal', 'IFCBOOLEAN', B(w.ext)], ['LoadBearing', 'IFCBOOLEAN', B(w.ext)]], 'wc|' + f.id + '|' + w.id);
         for (const o of g.oeffnungen.filter(x => x.wand === w.id)) {
-          const tuer = o.typ === 'innentuer' || o.typ === 'aussentuer' /* Fenstertür als Fenster: Raumtool 3D führt sie dann als Fenster */, wb = Math.min(o.breite / 1000, Math.max(0.2, x1 - x0 - 0.02)), xa = Math.max(x0 + 0.01, Math.min(x1 - wb - 0.01, o.abstand / 1000)) /* im Wandkörper halten: Wandenden sind an Stößen gekürzt */, zb = (o.brh || 0) / 1000, hh = o.hoehe / 1000, key = f.id + '|' + o.id;
+          const tuer = o.typ === 'innentuer' || o.typ === 'aussentuer' || o.typ === 'wohnungstuer' /* Fenstertür als Fenster: Raumtool 3D führt sie dann als Fenster */, wb = Math.min(o.breite / 1000, Math.max(0.2, x1 - x0 - 0.02)), xa = Math.max(x0 + 0.01, Math.min(x1 - wb - 0.01, o.abstand / 1000)) /* im Wandkörper halten: Wandenden sind an Stößen gekürzt */, zb = (o.brh || 0) / 1000, hh = o.hoehe / 1000, key = f.id + '|' + o.id;
           const op = E(`IFCOPENINGELEMENT(${G('op|' + key)},${oh},${S('Öffnung')},$,$,${LP(lp, 0, 0, 0)},${SH(EX([[xa, yS - 0.01], [xa + wb, yS - 0.01], [xa + wb, yO + 0.01], [xa, yO + 0.01]], hh, zb))},$)`);
           E(`IFCRELVOIDSELEMENT(${G('rv|' + key)},${oh},$,$,${wall},${op})`);
-          const name = { fenster: 'Fenster', fenstertuer: 'Fenstertür', innentuer: 'Innentür', aussentuer: 'Außentür' }[o.typ] || 'Öffnung';
+          const name = { fenster: 'Fenster', fenstertuer: 'Fenstertür', innentuer: 'Innentür', aussentuer: 'Außentür', wohnungstuer: 'Wohnungstür' }[o.typ] || 'Öffnung';
           const fp = LP(lp, xa, yS + (w.t / 2000), zb), fill = tuer
             ? E(`IFCDOOR(${G('fi|' + key)},${oh},${S(name)},$,$,${fp},${SH(EX([[0, -0.03], [wb, -0.03], [wb, 0.03], [0, 0.03]], hh, 0))},$,${R(hh)},${R(wb)})`)
             : E(`IFCWINDOW(${G('fi|' + key)},${oh},${S(name)},$,$,${fp},${SH(EX([[0, -0.03], [wb, -0.03], [wb, 0.03], [0, 0.03]], hh, 0))},$,${R(hh)},${R(wb)})`);
           E(`IFCRELFILLSELEMENT(${G('rf|' + key)},${oh},$,$,${op},${fill})`); els.push(fill);
-          PS(fill, tuer ? 'Pset_DoorCommon' : 'Pset_WindowCommon', [['IsExternal', 'IFCBOOLEAN', B(o.typ !== 'innentuer')]], 'fc|' + key);
+          PS(fill, tuer ? 'Pset_DoorCommon' : 'Pset_WindowCommon', [['IsExternal', 'IFCBOOLEAN', B(o.typ !== 'innentuer' && o.typ !== 'wohnungstuer')]], 'fc|' + key);
         }
       }
       const mt = f.raeume || [], rms = GM.roomsWithMeta(g, mt).map(r => { const m = mt.find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId) || mt.find(x => x.name === r.name) || {}; return { ...r, hoehe_mm: m.hoehe_mm || null }; });
@@ -162,6 +162,7 @@
       for (const r of rms) {
         raumNr++; const q = ccw(r.kontur.map(W)), key = f.id + '|' + raumNr, [rb, rt] = CLIP(EX(q, (r.hoehe_mm || lichte) / 1000, 0), fi, [0, 0], [1, 0], r.kontur.map(c => [c[0] + OFF[0], c[1] + OFF[1]]), elev[fi] + (r.hoehe_mm || lichte));
         const s = E(`IFCSPACE(${G('sp|' + f.id + '|' + (r.bestandsaufnahmeId || r.mitte.join(',')))},${oh},${S(String(raumNr).padStart(2, '0'))},${S(r.nutzung || '')},$,${LP(lpS, 0, 0, 0)},${SH(rb, null, rt)},${S(r.name + (r.beheizt === 'nein' ? ' (unbeheizt)' : r.temp != null ? ' (' + String(r.temp).replace('.', ',') + ' °C)' : ''))},.ELEMENT.,.INTERNAL.,$)`);
+        if (r.we) { (WEZ[r.we] ||= []).push(s); PS(s, 'Gebaeudemodell', [['Wohneinheit', 'IFCLABEL', S(r.we)]], 'we|' + key); }
         sp.push(s); (ZON[r.beheizt === 'nein' ? 'Unbeheizt' : r.temp != null ? 'Beheizt ' + String(r.temp).replace('.', ',') + ' °C' : 'Beheizt'] ||= []).push(s);
         PS(s, 'Pset_SpaceThermalDesign', [['HeatingDryBulb', 'IFCTHERMODYNAMICTEMPERATUREMEASURE', r.beheizt === 'nein' || r.temp == null ? null : R(r.temp)]], 'td|' + key);
         PS(s, 'Gebaeudemodell', [['Raumnummer', 'IFCINTEGER', raumNr], ['Flaeche', 'IFCAREAMEASURE', R(Math.round(r.flaeche_m2 * 100) / 100)], ['LichteHoehe', 'IFCLENGTHMEASURE', M(r.hoehe_mm || lichte)], ['Beheizt', 'IFCBOOLEAN', B(r.beheizt !== 'nein')]], 'gm|' + key);
@@ -243,6 +244,8 @@
     AG(bld, storeys, 'b');
     // Raumgruppen nach Beheizung (IfcZone): für Programme, die Zonen übernehmen
     if (opts.zonen !== false) Object.entries(ZON).forEach(([nm, ss]) => { const z = E(`IFCZONE(${G('zone|' + nm)},${oh},${S(nm)},$,$)`); E(`IFCRELASSIGNSTOGROUP(${G('zg|' + nm)},${oh},$,$,(${ss.join(',')}),$,${z})`); });
+    // Wohneinheiten (IfcZone je WE): Räume einer Wohnung, für die Heizlast je Nutzungseinheit
+    if (opts.zonen !== false) Object.keys(WEZ).sort((a, b) => a.localeCompare(b, 'de', { numeric: true })).forEach(nm => { const z = E(`IFCZONE(${G('wez|' + nm)},${oh},${S(nm)},${S('Wohneinheit')},${S('Wohneinheit')})`); E(`IFCRELASSIGNSTOGROUP(${G('wezg|' + nm)},${oh},$,$,(${WEZ[nm].join(',')}),$,${z})`); });
     let mi = 0; for (const [mu, ws] of matRel) E(`IFCRELASSOCIATESMATERIAL(${G('am|' + (++mi))},${oh},$,$,(${ws.join(',')}),${mu})`);
     const now = new Date(opts.zeit || Date.now()).toISOString().slice(0, 19);
     return ['ISO-10303-21;', 'HEADER;', "FILE_DESCRIPTION(('ViewDefinition [CoordinationView]'),'2;1');", `FILE_NAME(${S((model.projektName || pid) + '.ifc')},'${now}',(${S(opts.bearbeiter || '')}),(${S(opts.organisation || 'cL-energiePlan')}),'Gebaeudemodell','Gebaeudemodell','');`, "FILE_SCHEMA(('IFC2X3'));", 'ENDSEC;', 'DATA;', ...L, 'ENDSEC;', 'END-ISO-10303-21;', ''].join('\r\n');
@@ -305,6 +308,12 @@
       if (uf.length < 3 || uo.length < 3) return; const xs = uf.map(q => q[0]), ys = uf.map(q => q[1]), s = 200; let frei = 0;
       for (let x = Math.min(...xs) + s / 2; x < Math.max(...xs); x += s) for (let y = Math.min(...ys) + s / 2; y < Math.max(...ys); y += s) if (GM.inPoly([x, y], uf) && !GM.inPoly([x, y], uo)) frei += s * s;
       if (frei > 2e6) out.push({ lv: 'info', geschoss: f.id, gname: f.name, text: 'Rund ' + Math.round(frei / 1e6) + ' m² ohne ' + (o.name || 'Geschoss') + ' darüber: dort grenzt die Decke an Außenluft (Flachdach oder Terrasse in Raumtool anlegen)', sel: null }); });
+    // Wohneinheiten gegen die Anzahl laut Bestandsaufnahme
+    const soll = doc.objekt && doc.objekt.we, alle = mit.map(f => ({ f, rs: GM.roomsWithMeta(f, f.raeume || []) })), weS = new Set(alle.flatMap(x => x.rs.map(r => r.we).filter(Boolean)));
+    if (mit.length && (soll > 1 || weS.size)) { const f0 = mit[0];
+      if (!weS.size) out.push({ lv: 'warn', geschoss: f0.id, gname: '', text: 'Noch keine Wohneinheiten zugeordnet (laut Bestandsaufnahme ' + soll + '). Unter Räume: Wohneinheiten erkennen', sel: null });
+      else { if (soll && weS.size !== soll) out.push({ lv: 'warn', geschoss: f0.id, gname: '', text: weS.size + ' Wohneinheiten zugeordnet, laut Bestandsaufnahme ' + soll, sel: null });
+        for (const { f, rs } of alle) { const ohne = rs.filter(r => !r.we && !GM.istAllgemein(r)); if (ohne.length) out.push({ lv: 'info', geschoss: f.id, gname: f.name, text: (ohne.length === 1 ? 'Raum ' : ohne.length + ' Räume ') + 'ohne Wohneinheit: ' + ohne.slice(0, 6).map(r => r.name).join(', ') + (ohne.length > 6 ? ' …' : ''), sel: ohne.length === 1 ? { kind: 'room', mitte: ohne[0].mitte } : null }); } } }
     return out;
   }
 
@@ -324,8 +333,10 @@
     const DA = doc.dach ? GM.dach(doc, doc.dach) : null;
     out.push({ titel: 'Geschosse: Rohdecke eintragen', punkte: fs.map((f, i) => { const rd = f.rohdecke_mm, nx = fs[i + 1];
       return (f.name || f.id) + ': Niveau ' + m(f.niveau_mm || 0) + ' m, Geschosshöhe ' + m(nx && nx.niveau_mm != null && f.niveau_mm != null ? nx.niveau_mm - f.niveau_mm : f.geschossHoehe_mm || 2800) + ' m, Rohdecke ' + (rd ? cm(rd) + ' cm' : 'nicht erfasst') + (rd && Math.abs(rd - 250) < 5 ? ' (wie Raumtool-Vorgabe)' : ''); }) });
-    const rp = []; fs.forEach(f => { const rs = GM.roomsWithMeta(f, f.raeume || []); rs.forEach(r => { if (r.beheizt === 'nein') rp.push((f.name || '') + ' ' + r.name + ': unbeheizt'); else if (r.temp != null && Number(r.temp) !== 20) rp.push((f.name || '') + ' ' + r.name + ': ' + String(r.temp).replace('.', ',') + ' °C'); }); });
+    const rp = []; fs.forEach(f => { const rs = GM.roomsWithMeta(f, f.raeume || []), grp = new Map(); rs.forEach(r => { const k = r.beheizt === 'nein' ? 'unbeheizt' : r.temp != null && Number(r.temp) !== 20 ? String(r.temp).replace('.', ',') + ' °C' : null; if (!k) return; if (!grp.has(k)) grp.set(k, []); if (!grp.get(k).includes(r.name)) grp.get(k).push(r.name); });
+      for (const [k, ns] of grp) rp.push((f.name || '') + ': ' + ns.join(', ') + ': ' + k); });
     if (rp.length) out.push({ titel: 'Räume: Konditionierung prüfen (Raum-Zonen sind angelegt)', punkte: rp });
+    const wl = GM.weListe(doc); if (wl.length) out.push({ titel: 'Wohneinheiten zuordnen (' + wl.length + ' WE, im IFC als Zonen angelegt)', punkte: wl.map(w => { const gs = [...new Set(w.raeume.map(r => r.geschoss))]; return w.we + ' (' + w.flaeche_m2.toFixed(2).replace('.', ',') + ' m², ' + gs.join(' + ') + '): ' + w.raeume.map(r => r.name).join(', '); }) });
     if (DA) { const dp = []; if (DA.bezug === 'boden') dp.push('Ausgebautes Dach: „Dicke der Konstruktion“ bei 15 cm lassen, sonst stimmen Dachunterseite und Raumvolumen nicht.');
       const liste = GM.dachFlaechenListe(DA, opts.nord); (DA.fenster || []).forEach((w, i) => { const fl = liste.find(x => x.k === w.flaeche); dp.push('Dachfenster ' + (i + 1) + ': ' + cm(w.breite) + ' × ' + cm(w.hoehe) + ' cm, Unterkante ' + cm(w.unterkante == null ? 1000 : w.unterkante) + ' cm über Rohfußboden, ' + (fl ? 'Dachfläche ' + fl.nr + ' (fällt nach ' + fl.richtung + ', ' + fl.neigung + '°)' : 'Dachfläche ' + (w.flaeche + 1))); });
       if (dp.length) out.push({ titel: 'Dach', punkte: dp }); }
