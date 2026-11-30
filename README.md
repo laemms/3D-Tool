@@ -155,6 +155,15 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   (Laden < 1,5 s, Neuzeichnen < 40 ms, Maus < 16 ms, Haus < 400 ms, IFC < 1,5 s), `test/speicher_test.py` (Aufteilen/Zusammensetzen).
   Gemessen 30.11.2026 (Chromium headless, Software-GL): Neuzeichnen 5–18 ms, Maus 5–7 ms, Haus 60–90 ms, IFC 60–80 ms (≈ 1 MB).
 
+### Raumtool-Test 30.11.2026 (Raumtool 3D V13)
+
+- Bogner (T14): 0 Fehler; EG/OG-Räume mit 2,59 m (aus den Raumhöhen abgeleitete lichte Höhe, eine Deckenplatte, Rohdecke 21 cm),
+  KG 2,50 m. Volumen in „Flächen/Volumina“ = Flächenliste (z. B. Küche 24,36, Kind 1 36,46 m³; Wohnen 66,67 statt 66,75 m³).
+- MFH 20 WE (T15/T17, 834 kB, 110 Räume): 0 Fehler, Import ≈ 30 s. Raumtool übernimmt je Raum nur **eine** IfcZone: mit
+  Beheizt- und WE-Zone gewann „Beheizt“. Seit T17 liegen Räume mit Wohneinheit nur in ihrer WE-Zone, allgemeine Räume in
+  Beheizt/Unbeheizt → in „Flächen/Volumina“ mit Ordnung „Raum-Zonen“ erscheinen WE 01 … WE 20 mit ihren Räumen.
+- Flachdach (T16, Testhaus A): 0 Fehler, Dachplatte wird als Dach übernommen (vorher degeneriertes Profil).
+
 ### Tests (Stand 30.11.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,

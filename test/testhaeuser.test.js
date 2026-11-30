@@ -25,6 +25,7 @@ assert.ok(GMIFC.pruefen(haeuser.Testhaus_C_Staffel()).some(x => /ohne OG darübe
   const byWE = {}; lab.forEach((l, i) => GM.roomsWithMeta(fl[i].g, fl[i].meta).forEach((r, k) => { if (l[k]) (byWE[l[k]] ||= []).push(r.name); }));
   Object.values(byWE).forEach(ns => assert.deepStrictEqual(ns.slice().sort(), ['Bad', 'Flur', 'Kind', 'Schlafen', 'Wohnen'], 'jede WE: eine Wohnung'));
   const ifc = GMIFC.exportIFC(d); assert.strictEqual((ifc.match(/IFCZONE\([^;]*'Wohneinheit'/g) || []).length, 20, 'IFC: 20 WE-Zonen');
+  { const z = ifc.match(/IFCZONE\([^;]*/g).map(x => x.split(',')[2]); assert.ok(!z.some(n => /^'Beheizt/.test(n)) && z.filter(n => /^'WE /.test(n)).length === 20, 'Raumtool nimmt je Raum eine Zone: Wohnräume nur in WE-Zonen (' + z.join(' ') + ')'); }
   assert.ok(ifc.includes("'Wohnungst\\X2\\00FC\\X0\\r'") && /IFCDOOR\([^;]*'Wohnungst\\X2/.test(ifc), 'Wohnungstür als IfcDoor');
   const leer = haeuser.Testhaus_D_MFH20(); leer.geschosse.forEach(f => f.raeume.forEach(r => { r.we = ''; }));
   assert.ok(GMIFC.pruefen(leer).some(x => x.lv === 'warn' && /keine Wohneinheiten/.test(x.text)), 'Warnung: keine WE');
