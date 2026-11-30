@@ -114,6 +114,8 @@ tr.on td{background:var(--soft)}
 #unter{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;max-width:none;user-select:none}
 .fig>svg.mitUnterlage{--roomfill:color-mix(in srgb,var(--room) 28%,transparent)}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0}#u-info{margin-top:6px}#u-info input{width:90px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:8px 0 14px;font-size:14px}.keys dt{font-weight:650;white-space:nowrap}.keys dd{margin:0;color:var(--mute)}
+#keys{max-width:560px;border:1px solid var(--line);border-radius:14px;padding:20px 22px;background:var(--surface);color:var(--ink)}#keys h2{margin:0 0 4px;font-size:18px}
 .btn.small{min-height:32px;font-size:13px;padding:0 11px}
 .werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
 .werow p{margin:0}.werow .btn{flex-shrink:0}.warnc{color:#a1561a;font-weight:600}
@@ -251,10 +253,18 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
     <h3 class="sub">Nacharbeit in Raumtool</h3>
     <p class="small">Diese Angaben übernimmt Raumtool 3D nicht aus der IFC. Die Liste wird beim Export als Textdatei neben die IFC gelegt.</p>
     <div id="nach"></div>
+    <p class="small"><button class="btn small" id="keys-auf">Tastenkürzel (?)</button></p>
     <p class="stand" id="stand" title="Programmstand">Stand __BUILD__</p>
   </section>
 </aside>
 <div id="ctx" class="menu" role="menu" hidden></div>
+<dialog id="keys" aria-label="Tastenkürzel"><h2>Tastenkürzel</h2><dl class="keys">
+<dt>V · W · O</dt><dd>Auswahl, Wand, Öffnung</dd><dt>1 · 2 · 3</dt><dd>Grundriss, 3D, Haus</dd><dt>Bild ↑ · Bild ↓</dt><dd>Geschoss wechseln</dd>
+<dt>F</dt><dd>Ganzer Plan</dd><dt>M</dt><dd>Maße ein/aus</dd><dt>U</dt><dd>Planunterlage ein/aus</dd><dt>S</dt><dd>Seitenleiste ein/aus</dd>
+<dt>Länge tippen, Enter</dt><dd>Wand in Mausrichtung (nach dem ersten Punkt)</dd><dt>Länge tippen, Pfeiltaste</dt><dd>Wand in diese Richtung</dd><dt>Rücktaste</dt><dd>Letzten Wandpunkt zurücknehmen</dd>
+<dt>Umschalt + Klick</dt><dd>Mehrere wählen</dd><dt>Umschalt + Ziehen</dt><dd>Im Rahmen wählen</dd><dt>Strg + A</dt><dd>Alles im Geschoss</dd><dt>Rechtsklick</dt><dd>Teilen, verlängern, zusammenführen …</dd>
+<dt>Entf</dt><dd>Auswahl löschen</dd><dt>Strg + Z · Strg + Y</dt><dd>Rückgängig, wiederholen</dd><dt>Esc</dt><dd>Abbrechen</dd><dt>?</dt><dd>Diese Übersicht</dd></dl>
+<div class="bar"><button class="pri" id="keys-zu">Schließen</button></div></dialog>
 <dialog id="dlg"><p id="dlg-t"></p><div class="bar"><button id="dlg-no">Abbrechen</button><button class="pri" id="dlg-yes">Übernehmen</button></div></dialog>
 <script>/*CORE*/</script>
 <script>/*IFC*/</script>
@@ -888,6 +898,7 @@ $('u-weg').addEventListener('click', async () => { if (!(await confirmBox('Die P
 $('u-deck').addEventListener('input', e => { if (!st.unter) return; st.unter.deck = +e.target.value; unterZeigen(); clearTimeout(st.uT); st.uT = setTimeout(unterSpeichern, 400); });
 $('u-sicht').addEventListener('change', e => { if (!st.unter) return; st.unter.sicht = e.target.checked; unterSpeichern(); draw2d(); });
 $('u-mst').addEventListener('change', e => { const u = st.unter, M = num(e.target.value); if (!u || !u.ptMm || !(M > 0)) return; const k = u.ptMm * M / u.s; u.s *= k; u.kalibriert = true; unterSpeichern(); renderUnter(); draw2d(); });
+$('keys-auf').addEventListener('click', () => $('keys').showModal()); $('keys-zu').addEventListener('click', () => $('keys').close());
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
 $('reimport').addEventListener('click', async () => { if (!(await confirmBox('Das Modell dieses Projekts wird aus den Räumen der Bestandsaufnahme neu erzeugt. Eigene Änderungen am Modell gehen verloren.'))) return; st.floors = fromBA(st.projects[st.pid]); st.undo = []; st.redo = []; st.sel = null; st.dirty = true; scheduleSave(); refresh(true); });
 document.addEventListener('keydown', e => {
@@ -905,6 +916,7 @@ document.addEventListener('keydown', e => {
     const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); }, u: () => { if (st.unter) { st.unter.sicht = st.unter.sicht === false; unterSpeichern(); renderUnter(); draw2d(); } },
       pageup: () => fi < st.floors.length - 1 && selectFloor(st.floors[fi + 1].id), pagedown: () => fi > 0 && selectFloor(st.floors[fi - 1].id) }[k];
     if (act) { e.preventDefault(); act(); return; } }
+  if (e.key === '?' && !inField) { e.preventDefault(); const d = $('keys'); d.open ? d.close() : d.showModal(); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inField && st.view === '2d') { e.preventDefault(); alleWaehlen(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && !inField && st.sel) { e.preventDefault(); if (st.sel.kind === 'room') { st.sel = null; refresh(); } else loeschenAuswahl(); }
 });
