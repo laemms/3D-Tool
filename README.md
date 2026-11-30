@@ -115,6 +115,12 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Umschalt + Ziehen (Rahmen: Wände ganz innen, Öffnungen mit Mitte innen), Strg + A; gemeinsam Dicke und Typ ändern, löschen
   (`edit.deleteMany`, verwaiste Hilfskanten fallen mit weg). Mittlere Maustaste verschiebt den Plan immer. Test: `test/bedienung_test.py`.
 
+- Planunterlage (Datei-Tab): Bild oder PDF (erste Seite, pdf.js 3.11 von cdnjs, bis 5000 px) unter den Grundriss, je Projekt
+  und Geschoss in IndexedDB `gm-unterlage` (nur dieses Gerät, nicht im Modell). Lage: Bildpixel (u,v) → (x + u·s, y + v·s) mm.
+  „Maßstab setzen“: zwei Punkte + wirkliches Maß (erster Punkt bleibt fest); „Lage setzen“: Planpunkt → Zielpunkt (fängt an
+  Wandecken); PDF: Planmaßstab 1:n (Vorgabe 1:100, 1 pt = 25,4/72 mm). Deckkraft, Taste U blendet aus; Raumflächen werden
+  durchscheinend (`--roomfill`). Bild als `<img>` unter dem SVG (nicht im SVG, sonst kostet jedes Neuzeichnen MB). Test: `test/unterlage_test.py`.
+
 ### Mehrfamilienhaus (bis 20 WE und mehr)
 
 - Wohneinheiten: Raumfeld `we` („WE 03“). `GM.wohneinheiten(floors, anzahl)` erkennt sie: allgemeine Räume (unbeheizt, Treppenhaus,

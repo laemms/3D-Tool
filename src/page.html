@@ -111,6 +111,9 @@ tr.on td{background:var(--soft)}
 .menu{position:fixed;z-index:20;min-width:230px;padding:5px;border-radius:12px;background:var(--surface);border:1px solid var(--line);box-shadow:0 10px 30px rgba(20,30,25,.16)}
 .menu button{display:block;width:100%;text-align:left;padding:8px 11px;border:0;border-radius:8px;background:none;font-size:14px;color:var(--ink)}
 .menu button:hover:not([disabled]),.menu button:focus-visible{background:var(--soft);outline:none}.menu button[disabled]{color:var(--mute);opacity:.6}.menu button.danger{color:#b4362c}
+#unter{position:absolute;left:0;top:0;transform-origin:0 0;pointer-events:none;max-width:none;user-select:none}
+.fig>svg.mitUnterlage{--roomfill:color-mix(in srgb,var(--room) 28%,transparent)}
+.chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0}#u-info{margin-top:6px}#u-info input{width:90px}
 .btn.small{min-height:32px;font-size:13px;padding:0 11px}
 .werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
 .werow p{margin:0}.werow .btn{flex-shrink:0}.warnc{color:#a1561a;font-weight:600}
@@ -169,7 +172,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
 </head>
 <body>
 <div class="fig" id="fig">
-  <svg id="plan" role="img" aria-label="Grundriss des Gebäudemodells"></svg><canvas id="c3d" hidden></canvas>
+  <img id="unter" alt="" hidden><svg id="plan" role="img" aria-label="Grundriss des Gebäudemodells"></svg><canvas id="c3d" hidden></canvas>
 </div>
 <header class="float top">
   <a class="back" href="index.html" title="Zur Bestandsaufnahme" aria-label="Zur Bestandsaufnahme"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg></a>
@@ -236,6 +239,15 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   <section class="pane" data-pane="datei" hidden><h2>Datei</h2>
     <p class="lead">Änderungen werden automatisch auf diesem Gerät gespeichert. Der Export legt die IFC-Datei für Raumtool 3D und die Prüfdaten nebeneinander ab.</p>
     <div class="bar"><button class="pri" id="save">Jetzt speichern</button><button id="reimport" title="Modell aus den Räumen der Bestandsaufnahme neu erzeugen">Aus Bestandsaufnahme neu erzeugen</button></div>
+    <h3 class="sub">Planunterlage</h3>
+    <p class="small">Bestandsplan als Bild oder PDF unter den Grundriss legen, den Maßstab an einer bekannten Strecke setzen und nachzeichnen. Die Unterlage gilt für das aktuelle Geschoss und bleibt auf diesem Gerät.</p>
+    <div class="bar"><button id="u-laden">Plan laden …</button><input type="file" id="u-datei" accept="image/*,application/pdf" hidden></div>
+    <div id="u-opts" hidden>
+      <div class="bar"><button id="u-mass" title="Zwei Punkte einer bekannten Strecke im Plan anklicken">Maßstab setzen</button><button id="u-lage" title="Punkt im Plan, dann Zielpunkt im Modell anklicken">Lage setzen</button><button class="danger" id="u-weg">Entfernen</button></div>
+      <div class="grid2"><label class="f">Deckkraft<input type="range" id="u-deck" min="10" max="100" value="55"></label><label class="f" id="u-mst-l">Planmaßstab 1:<input id="u-mst" inputmode="numeric" placeholder="100"></label></div>
+      <label class="chk"><input type="checkbox" id="u-sicht" checked> Unterlage zeigen (Taste U)</label>
+      <div class="small" id="u-info"></div>
+    </div>
     <h3 class="sub">Nacharbeit in Raumtool</h3>
     <p class="small">Diese Angaben übernimmt Raumtool 3D nicht aus der IFC. Die Liste wird beim Export als Textdatei neben die IFC gelegt.</p>
     <div id="nach"></div>
@@ -305,7 +317,7 @@ function selectProject(pid) {
   const alt = st.floors.filter(f => f.geoAlt).map(f => f.name);
   if (alt.length) $('saveinfo').innerHTML = esc('Die Räume in der Bestandsaufnahme wurden geändert (' + alt.join(', ') + '). Fenster und Türen sind übernommen, die Wände noch nicht. ') + '<button id="reba" class="btn small">Wände neu übernehmen</button>';
   if ($('reba')) $('reba').onclick = e => { const b = e.currentTarget; if (!b.dataset.ok) { b.dataset.ok = '1'; b.textContent = 'Wirklich? Änderungen an Wänden gehen verloren – nochmal klicken'; return; } st.floors = fromBA(p); st.dirty = true; scheduleSave(); $('saveinfo').textContent = 'Neu aus der Bestandsaufnahme übernommen.'; st.undo = []; st.redo = []; refresh(true); };
-  if (st.dirty) scheduleSave();
+  if (st.dirty) scheduleSave(); st.uMode = null; unterLaden();
   refresh(true);
 }
 const fl = () => st.floors.find(f => f.id === st.fid);
@@ -509,7 +521,7 @@ function draw2d() {
   { // Punktraster 1 m (bei kleinem Maßstab 5 m) als Planblatt
     const m = st.vw.k * 1000 >= 14 ? 1000 : 5000, d = m * st.vw.k, ox = ((st.vw.ox % d) + d) % d, oy = ((st.vw.oy % d) + d) % d;
     s += `<defs><pattern id="raster" width="${d.toFixed(2)}" height="${d.toFixed(2)}" patternUnits="userSpaceOnUse" x="${ox.toFixed(2)}" y="${oy.toFixed(2)}"><circle cx="0" cy="0" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="0" r="1.1" fill="var(--dot)"/><circle cx="0" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/></pattern></defs><rect width="100%" height="100%" fill="url(#raster)"/>`; }
-  rooms.forEach(r => { const on = sel && sel.kind === 'room' && GM.inPoly(sel.mitte, r.kontur); s += `<polygon points="${P(r.kontur)}" fill="${on ? 'var(--soft)' : r.we ? weFarbe(r.we) : 'var(--room)'}"/>`; });
+  rooms.forEach(r => { const on = sel && sel.kind === 'room' && GM.inPoly(sel.mitte, r.kontur); s += `<polygon points="${P(r.kontur)}" fill="${on ? 'var(--soft)' : r.we ? weFarbe(r.we) : 'var(--roomfill, var(--room))'}"/>`; });
   const wallPoly = w => P(quad(N.get(w.a), N.get(w.b), w));
   g.waende.filter(w => !w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wallin)"/>`; });
   g.waende.filter(w => w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wall)"/>`; });
@@ -551,6 +563,8 @@ function draw2d() {
   if (st.tool !== 'sel' && st.hover) { const c = toS(st.hover), k = st.snapInfo ? st.snapInfo.kind : '', x = c[0].toFixed(1), y = c[1].toFixed(1);
     s += k === 'Ecke' || k === 'Anfang' ? `<rect x="${(c[0] - 6).toFixed(1)}" y="${(c[1] - 6).toFixed(1)}" width="12" height="12" fill="none" stroke="var(--sel)" stroke-width="2"/>` : k === 'Mitte' ? `<path d="M${x} ${(c[1] - 7).toFixed(1)}L${(c[0] + 6.5).toFixed(1)} ${(c[1] + 5).toFixed(1)}H${(c[0] - 6.5).toFixed(1)}Z" fill="none" stroke="var(--sel)" stroke-width="2"/>` : k === 'Wand' ? `<path d="M${(c[0] - 5).toFixed(1)} ${(c[1] - 5).toFixed(1)}l10 10M${(c[0] + 5).toFixed(1)} ${(c[1] - 5).toFixed(1)}l-10 10" stroke="var(--sel)" stroke-width="2"/>` : `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="var(--sel)" stroke-width="2"/>`;
     if (k === 'Anfang') s += `<text x="${(c[0] + 10).toFixed(1)}" y="${(c[1] - 10).toFixed(1)}" font-size="12" fill="var(--sel)" style="paint-order:stroke;stroke:var(--paper);stroke-width:4px">schließen</text>`; }
+  unterZeigen(); if (st.uMode) { st.uMode.pts.forEach((q, i) => { const c = toS(q); s += `<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="5" fill="none" stroke="var(--sel)" stroke-width="2"/><text x="${(c[0] + 8).toFixed(1)}" y="${(c[1] - 8).toFixed(1)}" font-size="12" font-weight="650" fill="var(--sel)">${i + 1}</text>`; });
+    if (st.uMode.pts.length === 2 && st.uMode.typ === 'mass') { const a = toS(st.uMode.pts[0]), b = toS(st.uMode.pts[1]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--sel)" stroke-width="2" stroke-dasharray="6 4"/>`; } }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s; svg.classList.toggle('sel', st.tool === 'sel');
 }
 
@@ -647,12 +661,50 @@ function renderProps() {
     $('p-n').onchange = e => upd({ name: e.target.value.trim() || r.name }); $('p-u').onchange = e => upd({ nutzung: e.target.value.trim() }); $('p-temp').onchange = e => upd({ temp: num(e.target.value) }); if ($('p-we')) $('p-we').onchange = e => upd({ we: weNorm(e.target.value) }); }
 }
 function updButtons() { $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; }
-function hintText() { $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht das Modell, Mausrad zoomt' : st.tool === 'wall' ? (st.chain ? 'Klicken oder Länge tippen, dann Enter oder Pfeiltaste. Rücktaste zurück, Esc beendet' : 'Ersten Punkt der Wand klicken') : st.tool === 'open' ? 'Wand anklicken, um Fenster oder Tür zu setzen' : 'Wand ziehen verschiebt sie, Rechtsklick öffnet das Menü, Umschalt wählt mehrere, M blendet die Maße aus'; }
+function hintText() { if (st.uMode) { $('hint').textContent = st.uMode.typ === 'mass' ? 'Planunterlage: zwei Punkte einer bekannten Strecke anklicken, Esc bricht ab' : 'Planunterlage: Punkt im Plan, dann Zielpunkt im Modell anklicken'; return; } $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht das Modell, Mausrad zoomt' : st.tool === 'wall' ? (st.chain ? 'Klicken oder Länge tippen, dann Enter oder Pfeiltaste. Rücktaste zurück, Esc beendet' : 'Ersten Punkt der Wand klicken') : st.tool === 'open' ? 'Wand anklicken, um Fenster oder Tür zu setzen' : 'Wand ziehen verschiebt sie, Rechtsklick öffnet das Menü, Umschalt wählt mehrere, M blendet die Maße aus'; }
 /* Seitenleiste: Register, ein-/ausblenden; neue Auswahl im Plan öffnet das Register „Auswahl“ */
 function setTab(t) { st.tab = t; document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== t; }); if (t === 'datei') renderNacharbeit(); if (t === 'dach') renderDachfenster(); }
 function selKey(x) { return x ? x.kind + ':' + (x.kind === 'multi' ? x.items.length : x.id || (x.mitte || []).join(',')) : ''; }
 function refresh(refit) { if (refit) st.vw = null; const f = fl(); if (!f) return;
   const k = selKey(st.sel); if (k && k !== st.lastSel && st.tab !== 'auswahl' && !document.body.classList.contains('nopanel')) setTab('auswahl'); st.lastSel = k; st.view !== '2d' ? draw3d() : draw2d(); renderRooms(); sidePanels(); renderProps(); updButtons(); hintText(); $('wallbar').hidden = st.tool !== 'wall'; $('openbar').hidden = st.tool !== 'open'; }
+
+/* ---------- Planunterlage: Bild oder PDF (erste Seite) unter dem Grundriss, je Projekt und Geschoss im Browser (IndexedDB) ----------
+   Lage: Bildpixel (u, v) → Modell (x + u·s, y + v·s) in mm. Maßstab an zwei Punkten einer bekannten Strecke, Lage über Punkt → Zielpunkt. */
+function udb(mode, fn) { return new Promise(res => { try { const q = indexedDB.open('gm-unterlage', 1); q.onupgradeneeded = () => q.result.createObjectStore('u'); q.onerror = () => res(undefined);
+  q.onsuccess = () => { try { const tx = q.result.transaction('u', mode), rq = fn(tx.objectStore('u')); tx.oncomplete = () => res(rq.result); tx.onerror = () => res(undefined); } catch (e) { res(undefined); } }; } catch (e) { res(undefined); } }); }
+const uKey = () => st.pid + '|' + st.fid;
+async function unterLaden() { const k = uKey(); st.unter = null; const u = await udb('readonly', x => x.get(k)); if (uKey() !== k) return; st.unter = u || null; const img = $('unter');
+  if (st.unter) { img.onload = () => draw2d(); img.src = st.unter.src; } else img.removeAttribute('src'); renderUnter(); if (st.view === '2d') draw2d(); }
+function unterSpeichern() { const u = st.unter, k = uKey(); return udb('readwrite', x => u ? x.put(u, k) : x.delete(k)); }
+function unterZeigen() { const img = $('unter'), u = st.unter, an = !!(u && u.sicht !== false && st.view === '2d' && img.getAttribute('src')); img.hidden = !an; $('plan').classList.toggle('mitUnterlage', an);
+  if (!an) return; const k = st.vw.k, sc = u.s * k; img.style.opacity = (u.deck ?? 55) / 100; img.style.width = u.w + 'px'; img.style.height = u.h + 'px'; img.style.transform = `translate(${(st.vw.ox + u.x * k).toFixed(2)}px,${(st.vw.oy + u.y * k).toFixed(2)}px) scale(${sc})`; }
+function renderUnter() { const u = st.unter; $('u-opts').hidden = !u; if (!u) return; $('u-deck').value = u.deck ?? 55; $('u-sicht').checked = u.sicht !== false; $('u-mst-l').hidden = !u.ptMm; if (u.ptMm && document.activeElement !== $('u-mst')) $('u-mst').value = Math.round(u.s / u.ptMm) || '';
+  if (!st.uMode) $('u-info').textContent = (u.name ? u.name + ': ' : '') + 'Bild ' + nf(u.w * u.s / 1000, 2) + ' × ' + nf(u.h * u.s / 1000, 2) + ' m. ' + (u.kalibriert ? 'Maßstab gesetzt.' : 'Maßstab noch nicht gesetzt.'); }
+async function pdfSeite(file) { if (!window.pdfjsLib) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise, pg = await doc.getPage(1), v0 = pg.getViewport({ scale: 1 }), sc = Math.min(4, 5000 / Math.max(v0.width, v0.height)), v = pg.getViewport({ scale: sc });
+  const cv = document.createElement('canvas'); cv.width = Math.round(v.width); cv.height = Math.round(v.height); const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); await pg.render({ canvasContext: cx, viewport: v }).promise;
+  return { src: cv.toDataURL('image/jpeg', 0.85), w: cv.width, h: cv.height, ptMm: 25.4 / 72 / sc }; }
+async function bildDatei(file) { const url = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
+  const im = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }); const m = Math.max(im.naturalWidth, im.naturalHeight);
+  if (m <= 5000 && file.size < 6e6) return { src: url, w: im.naturalWidth, h: im.naturalHeight }; const k = 5000 / m, cv = document.createElement('canvas'); cv.width = Math.round(im.naturalWidth * Math.min(1, k)); cv.height = Math.round(im.naturalHeight * Math.min(1, k));
+  cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); return { src: cv.toDataURL('image/jpeg', 0.85), w: cv.width, h: cv.height }; }
+async function unterNeu(file) { $('u-info').textContent = 'Plan wird geladen …'; $('u-opts').hidden = false;
+  try { const b = /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name) ? await pdfSeite(file) : await bildDatei(file); const g = fl().g, xs = g.knoten.map(n => n.x), ys = g.knoten.map(n => n.y);
+    const breite = xs.length ? Math.max(...xs) - Math.min(...xs) : 12000, s0 = b.ptMm ? b.ptMm * 100 : Math.max(breite * 1.4, 8000) / b.w; // PDF: Annahme 1:100, Bild: etwas breiter als das Geschoss
+    st.unter = { ...b, name: file.name, s: s0, x: xs.length ? Math.min(...xs) - 1000 : 0, y: ys.length ? Math.min(...ys) - 1000 : 0, deck: 55, sicht: true, kalibriert: false };
+    await unterSpeichern(); $('unter').onload = () => draw2d(); $('unter').src = st.unter.src; renderUnter(); if (st.view !== '2d') setView('2d'); refresh(true);
+    $('u-info').textContent = 'Plan geladen. Jetzt „Maßstab setzen“: zwei Punkte einer bekannten Strecke anklicken.'; }
+  catch (e) { st.unter = null; renderUnter(); $('u-info').textContent = 'Plan konnte nicht geladen werden: ' + (e && e.message || e); $('u-opts').hidden = false; } }
+function uModus(typ) { if (!st.unter) return; if (st.chain) endChain(false); if (st.tool !== 'sel') setTool('sel'); if (st.view !== '2d') setView('2d'); st.uMode = { typ, pts: [] };
+  $('u-info').textContent = typ === 'mass' ? 'Ersten Punkt einer bekannten Strecke im Plan anklicken (Esc bricht ab).' : 'Punkt im Plan anklicken, z. B. eine Gebäudeecke (Esc bricht ab).'; hintText(); draw2d(); }
+function uKlick(p) { const m = st.uMode; if (m.typ === 'lage' && m.pts.length === 1) { const t = snap(p, null).p, a = m.pts[0]; st.unter.x += t[0] - a[0]; st.unter.y += t[1] - a[1]; st.uMode = null; unterSpeichern(); renderUnter(); $('u-info').textContent = 'Lage gesetzt.'; hintText(); draw2d(); return; }
+  m.pts.push(p); if (m.typ === 'lage') { $('u-info').textContent = 'Jetzt den Zielpunkt im Modell anklicken (fängt an Wandecken).'; draw2d(); return; }
+  if (m.pts.length === 1) { $('u-info').textContent = 'Zweiten Punkt der Strecke anklicken.'; draw2d(); return; }
+  const d = Math.hypot(m.pts[1][0] - m.pts[0][0], m.pts[1][1] - m.pts[0][1]); draw2d();
+  $('u-info').innerHTML = `Strecke im Plan derzeit ${nf(d / 1000, 2)} m. Wirkliches Maß in m: <input id="u-L" inputmode="decimal" autofocus> <button class="btn small" id="u-ok">Übernehmen</button>`;
+  const ok = () => { const L = num($('u-L').value); if (!(L > 0) || d < 1) return; const u = st.unter, k = L * 1000 / d, p1 = m.pts[0]; u.x = p1[0] - (p1[0] - u.x) * k; u.y = p1[1] - (p1[1] - u.y) * k; u.s *= k; u.kalibriert = true; st.uMode = null; unterSpeichern(); renderUnter(); $('u-info').textContent = 'Maßstab gesetzt. Mit „Lage setzen“ eine Planecke auf eine Wandecke legen.'; hintText(); draw2d(); };
+  $('u-ok').onclick = ok; $('u-L').onkeydown = e => { if (e.key === 'Enter') ok(); }; setTab('datei'); setTimeout(() => $('u-L') && $('u-L').focus(), 0); }
 
 /* ---------- Auswahl: einzeln oder mehrere (Umschalt/Strg + Klick, Rahmen mit Umschalt + Ziehen) ---------- */
 function selItems() { const s = st.sel; return !s ? [] : s.kind === 'multi' ? s.items.slice() : [s]; }
@@ -706,6 +758,7 @@ const endTouch = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch
 svg.addEventListener('pointerup', endTouch, true); svg.addEventListener('pointercancel', endTouch, true);
 svg.addEventListener('pointerdown', e => {
   if (!st.vw || pinch) return; const p = toW(e); svg.setPointerCapture(e.pointerId);
+  if (st.uMode && e.button === 0) { uKlick(p); return; }
   if (st.tool === 'wall') { const sp = snap(p, st.chain ? st.chain.pts[st.chain.pts.length - 1] : null); placePoint(sp.p); return; }
   if (st.tool === 'open') { const h = hit(p); if (h && h.kind === 'wall') { const ob = { typ: $('o-typ').value, breite: Math.round((num($('o-b').value) || 1) * 1000), hoehe: Math.round((num($('o-h').value) || 1.4) * 1000), brh: Math.round((num($('o-brh').value) || 0) * 1000) }; const f = fl(); const before = f.g.oeffnungen.length; change(g => GM.edit.addOpening(g, h.id, h.s, ob)); if (fl().g.oeffnungen.length > before) st.sel = { kind: 'open', id: fl().g.oeffnungen[fl().g.oeffnungen.length - 1].id }; refresh(); } return; }
   if (e.button === 2) return; // Rechtsklick: Kontextmenü
@@ -800,9 +853,9 @@ async function draw3d() {
 function frame() { const t = st.t3, cv = $('c3d'); if (!t) return; const w = cv.clientWidth || 800, h = cv.clientHeight || 500; t.rnd.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); t.rnd.setSize(w, h, false); t.cam.aspect = w / h; { const fr = freeRect(w, h), dx = (fr.L + fr.R) / 2 - w / 2, dy = (fr.T + fr.B) / 2 - h / 2; t.cam.setViewOffset(w, h, -dx, -dy, w, h); t.zf = Math.max(1, w / Math.max(200, fr.R - fr.L), h / Math.max(160, fr.B - fr.T)) * 0.8; } t.cam.updateProjectionMatrix(); const D = t.dist * (t.zf || 1); t.cam.position.set(t.c[0] + Math.cos(t.rot) * Math.cos(t.tilt) * D, t.c[1] + Math.sin(t.tilt) * D, t.c[2] + Math.sin(t.rot) * Math.cos(t.tilt) * D); t.cam.lookAt(t.c[0], t.c[1], t.c[2]); t.rnd.render(t.scene, t.cam); }
 
 /* ---------- Bedienelemente ---------- */
-function selectFloor(id) { st.fid = id; st.sel = null; st.chain = null; [...$('floors').children].forEach(x => x.setAttribute('aria-pressed', x.dataset.f === id)); refresh(true); }
+function selectFloor(id) { st.fid = id; st.sel = null; st.chain = null; st.uMode = null; unterLaden(); [...$('floors').children].forEach(x => x.setAttribute('aria-pressed', x.dataset.f === id)); refresh(true); }
 function setTool(t) { if (st.chain) endChain(false); st.tool = t; st.hover = null; ['sel', 'wall', 'open'].forEach(k => $('t-' + k).setAttribute('aria-pressed', k === t)); if (t !== 'sel') setView('2d'); refresh(); }
-function setView(v) { st.view = v; $('v2d').setAttribute('aria-pressed', v === '2d'); $('v3d').setAttribute('aria-pressed', v === '3d'); $('vhaus').setAttribute('aria-pressed', v === 'haus'); $('plan').toggleAttribute('hidden', v !== '2d'); $('c3d').toggleAttribute('hidden', v === '2d'); $('zoombox').hidden = v !== '2d'; refresh(); }
+function setView(v) { st.view = v; if (v !== '2d') $('unter').hidden = true; $('v2d').setAttribute('aria-pressed', v === '2d'); $('v3d').setAttribute('aria-pressed', v === '3d'); $('vhaus').setAttribute('aria-pressed', v === 'haus'); $('plan').toggleAttribute('hidden', v !== '2d'); $('c3d').toggleAttribute('hidden', v === '2d'); $('zoombox').hidden = v !== '2d'; refresh(); }
 function confirmBox(text) { return new Promise(res => { const d = $('dlg'); $('dlg-t').textContent = text; d.showModal(); const done = v => { d.close(); $('dlg-yes').onclick = $('dlg-no').onclick = null; res(v); }; $('dlg-yes').onclick = () => done(true); $('dlg-no').onclick = () => done(false); }); }
 $('proj').addEventListener('change', e => { if (st.dirty) save(); selectProject(e.target.value); });
 $('df-add').addEventListener('click', () => { const DA = dachC(), l = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); if (!l.length) return;
@@ -829,13 +882,19 @@ $('w-len').addEventListener('keydown', e => { const dir = { ArrowRight: 0, Arrow
 function backChain() { const ch = st.chain; if (!ch) return; if (ch.segs.length) { undoRedo(st.undo, st.redo); st.redo.pop(); ch.segs.pop(); } ch.pts.pop(); st.chain = ch.pts.length ? ch : null; refresh(); }
 $('w-done').addEventListener('click', () => endChain(false));
 $('o-typ').addEventListener('change', e => { const d = { fenster: ['1,20', '1,40', '0,90'], fenstertuer: ['1,00', '2,10', '0,00'], innentuer: ['0,885', '2,01', '0,00'], aussentuer: ['1,01', '2,135', '0,00'], wohnungstuer: ['1,01', '2,135', '0,00'] }[e.target.value]; $('o-b').value = d[0]; $('o-h').value = d[1]; $('o-brh').value = d[2]; });
+$('u-laden').addEventListener('click', () => $('u-datei').click()); $('u-datei').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) unterNeu(f); });
+$('u-mass').addEventListener('click', () => uModus('mass')); $('u-lage').addEventListener('click', () => uModus('lage'));
+$('u-weg').addEventListener('click', async () => { if (!(await confirmBox('Die Planunterlage dieses Geschosses wird entfernt.'))) return; st.unter = null; st.uMode = null; await unterSpeichern(); $('unter').removeAttribute('src'); renderUnter(); draw2d(); });
+$('u-deck').addEventListener('input', e => { if (!st.unter) return; st.unter.deck = +e.target.value; unterZeigen(); clearTimeout(st.uT); st.uT = setTimeout(unterSpeichern, 400); });
+$('u-sicht').addEventListener('change', e => { if (!st.unter) return; st.unter.sicht = e.target.checked; unterSpeichern(); draw2d(); });
+$('u-mst').addEventListener('change', e => { const u = st.unter, M = num(e.target.value); if (!u || !u.ptMm || !(M > 0)) return; const k = u.ptMm * M / u.s; u.s *= k; u.kalibriert = true; unterSpeichern(); renderUnter(); draw2d(); });
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
 $('reimport').addEventListener('click', async () => { if (!(await confirmBox('Das Modell dieses Projekts wird aus den Räumen der Bestandsaufnahme neu erzeugt. Eigene Änderungen am Modell gehen verloren.'))) return; st.floors = fromBA(st.projects[st.pid]); st.undo = []; st.redo = []; st.sel = null; st.dirty = true; scheduleSave(); refresh(true); });
 document.addEventListener('keydown', e => {
   const inField = /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !inField) { e.preventDefault(); undoRedo(st.undo, st.redo); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !inField) { e.preventDefault(); undoRedo(st.redo, st.undo); return; }
-  if (e.key === 'Escape') { if (!$('ctx').hidden) { ctxZu(); return; } if (inField) document.activeElement.blur(); if (st.chain) endChain(false); else { st.sel = null; refresh(); } return; }
+  if (e.key === 'Escape') { if (!$('ctx').hidden) { ctxZu(); return; } if (st.uMode) { st.uMode = null; renderUnter(); hintText(); draw2d(); return; } if (inField) document.activeElement.blur(); if (st.chain) endChain(false); else { st.sel = null; refresh(); } return; }
   // laufende Wand: Ziffern öffnen die Längeneingabe, Rücktaste nimmt den letzten Punkt zurück, Enter beendet
   if (st.tool === 'wall' && st.chain && !inField && !e.ctrlKey && !e.metaKey && !e.altKey) {
     if (/^[0-9.,]$/.test(e.key)) { e.preventDefault(); $('w-len').value = e.key; $('w-len').focus(); return; }
@@ -843,7 +902,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); endChain(false); return; } }
   // Tastenkürzel für die Arbeit am PC: V Auswahl, W Wand, O Öffnung, 1/2/3 Ansicht, F ganzer Plan, Bild↑/↓ Geschoss, S Seitenleiste
   if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey) { const k = e.key.toLowerCase(), fi = st.floors.findIndex(x => x.id === st.fid);
-    const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); },
+    const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); }, u: () => { if (st.unter) { st.unter.sicht = st.unter.sicht === false; unterSpeichern(); renderUnter(); draw2d(); } },
       pageup: () => fi < st.floors.length - 1 && selectFloor(st.floors[fi + 1].id), pagedown: () => fi > 0 && selectFloor(st.floors[fi - 1].id) }[k];
     if (act) { e.preventDefault(); act(); return; } }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && !inField && st.view === '2d') { e.preventDefault(); alleWaehlen(); return; }
