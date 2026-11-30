@@ -60,6 +60,10 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Decke, Bodenplatte und eigenes Dachteil. Maße im Grundriss: Außenmaße oben/links, Länge der gewählten Wand außen (Taste M).
 - Desktop first: Arbeit überwiegend am PC. Tastenkürzel V/W/O (Werkzeuge), 1/2/3 (Ansicht), F (ganzer Plan), Bild↑/↓ (Geschoss),
   S (Seitenleiste), Entf, Strg+Z/Y; Texte für Maus. Tablet bleibt nutzbar, wird aber nachrangig behandelt.
+- Wand zeichnen am PC: nach dem ersten Klick Länge einfach tippen (Ziffern landen im Längenfeld), Enter = Mausrichtung,
+  Pfeiltasten = Richtung; Rücktaste nimmt den letzten Punkt zurück, Enter/Esc beendet. Fangen in dieser Reihenfolge:
+  Ecken und Anfangspunkt (Quadrat), Wandmitten (Dreieck), Fluchtlinien zu vorhandenen Ecken (gepunktete Linie),
+  Wandachse (Kreuz; im 90°-Modus als Schnitt der Zeichenlinie mit der Achse), sonst 1-cm-Raster. Schräge Wände zeigen den Winkel.
 - Nacharbeit in Raumtool (`GMIFC.nacharbeit`, `nacharbeitText`): Rohdecke je Geschoss, unbeheizte/abweichend temperierte Räume,
   Hinweis zur Raumtool-Konstruktionsdicke beim ausgebauten Dach, Dachfenster mit Maß, Unterkante und Dachfläche (Himmelsrichtung über
   `GM.dachFlaechenListe`, Stücke einer Ebene zusammengefasst), Warnungen der Prüfung. Im Register Datei sichtbar, beim Export als

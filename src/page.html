@@ -401,17 +401,33 @@ const px = n => n / st.vw.k; // Bildschirmpixel in mm
 
 /* ---------- Fangen und Treffer ---------- */
 function snap(p, from) {
-  const f = fl(), N = f.g.knoten, tol = px(12);
-  let best = null; for (const n of N) { const d = Math.hypot(n.x - p[0], n.y - p[1]); if (d < tol && (!best || d < best.d)) best = { p: [n.x, n.y], d, kind: 'Knoten' }; }
-  if (st.chain && st.chain.pts.length > 1) { const s0 = st.chain.pts[0], d = Math.hypot(s0[0] - p[0], s0[1] - p[1]); if (d < tol) best = { p: s0.slice(), d, kind: 'Anfang' }; }
+  const f = fl(), tol = px(12), ortho = !!from && $('w-ortho').getAttribute('aria-pressed') === 'true';
+  const Nm = new Map(f.g.knoten.map(n => [n.id, n])), segs = f.g.waende.map(w => { const a = Nm.get(w.a), b = Nm.get(w.b); return [[a.x, a.y], [b.x, b.y]]; }).concat(st.chain ? st.chain.segs : []);
+  const pts = f.g.knoten.map(n => [n.x, n.y]).concat(st.chain ? st.chain.pts : []);
+  // 1. Ecken (Wandenden, Punkte der laufenden Wand), Anfangspunkt, Wandmitten
+  let best = null; const take = (q, kind, w = 1) => { const d = Math.hypot(q[0] - p[0], q[1] - p[1]) * w; if (d < tol && (!best || d < best.d)) best = { p: q.map(Math.round), d, kind, guides: [] }; };
+  pts.forEach(q => take(q, 'Ecke'));
+  if (st.chain && st.chain.pts.length > 1) take(st.chain.pts[0], 'Anfang', 0.6);
+  if (!best) segs.forEach(([a, b]) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > px(60)) take([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 'Mitte', 1.3); });
   if (best) return best;
-  let q = p.slice();
-  if (from && $('w-ortho').getAttribute('aria-pressed') === 'true') { const dx = q[0] - from[0], dy = q[1] - from[1]; if (Math.abs(dx) >= Math.abs(dy)) q[1] = from[1]; else q[0] = from[0]; }
-  // auf Wandachse fangen (Projektion), sonst auf 10 mm runden
-  const Nm = new Map(N.map(n => [n.id, n])); let bw = null;
-  for (const w of f.g.waende) { const a = Nm.get(w.a), b = Nm.get(w.b), pr = GM.segProj(q, [a.x, a.y], [b.x, b.y]); if (pr.t > 0 && pr.t < 1 && pr.d < px(8) && (!bw || pr.d < bw.d)) bw = { d: pr.d, p: [a.x + (b.x - a.x) * pr.t, a.y + (b.y - a.y) * pr.t] }; }
-  if (bw && !(from && $('w-ortho').getAttribute('aria-pressed') === 'true')) return { p: bw.p.map(Math.round), kind: 'Wand' };
-  return { p: q.map(v => Math.round(v / 10) * 10), kind: '' };
+  let q = p.slice(); const free = { x: true, y: true };
+  if (ortho) { if (Math.abs(q[0] - from[0]) >= Math.abs(q[1] - from[1])) { q[1] = from[1]; free.y = false; } else { q[0] = from[0]; free.x = false; } }
+  // 2. Fluchtlinien: x oder y einer vorhandenen Ecke übernehmen
+  const guides = []; let bx = null, by = null;
+  for (const r of pts) { if (from && r[0] === from[0] && r[1] === from[1] && ortho) continue;
+    if (free.x) { const d = Math.abs(r[0] - q[0]); if (d < px(7) && (!bx || d < bx.d)) bx = { d, r }; }
+    if (free.y) { const d = Math.abs(r[1] - q[1]); if (d < px(7) && (!by || d < by.d)) by = { d, r }; } }
+  if (bx) { q[0] = bx.r[0]; guides.push(bx.r); } if (by) { q[1] = by.r[1]; guides.push(by.r); }
+  if (guides.length) { q = q.map((v, i) => (i ? by : bx) ? v : Math.round(v / 10) * 10); return { p: q.map(Math.round), kind: 'Flucht', guides }; }
+  // 3. Wandachse: frei als Lotfußpunkt, im 90°-Modus als Schnitt der Linie mit der Achse
+  let bw = null;
+  for (const [a, b] of segs) {
+    if (!ortho) { const pr = GM.segProj(q, a, b); if (pr.t > 0 && pr.t < 1 && pr.d < px(8) && (!bw || pr.d < bw.d)) bw = { d: pr.d, p: [a[0] + (b[0] - a[0]) * pr.t, a[1] + (b[1] - a[1]) * pr.t] }; continue; }
+    const i = free.x ? 1 : 0, j = 1 - i, den = b[i] - a[i]; if (Math.abs(den) < 1e-9) continue; // Achse parallel zur Zeichenrichtung
+    const t = (q[i] - a[i]) / den; if (t <= 0 || t >= 1) continue; const v = a[j] + (b[j] - a[j]) * t, d = Math.abs(v - q[j]);
+    if (d < px(8) && (!bw || d < bw.d)) { const c = q.slice(); c[j] = v; bw = { d, p: c }; } }
+  if (bw) return { p: bw.p.map(Math.round), kind: 'Wand', guides: [] };
+  return { p: q.map(v => Math.round(v / 10) * 10), kind: '', guides: [] };
 }
 function hit(p) {
   const f = fl(), Nm = new Map(f.g.knoten.map(n => [n.id, n]));
@@ -496,8 +512,11 @@ function draw2d() {
     if (DA && DA.geschoss === f.id) { const o = GM.stapeln(doc.geschosse.map(x => ({ id: x.id, name: x.name, lageFrei: x.lageFrei, g: x })))[f.id] || { dx: 0, dy: 0 };
       DA.fenster.forEach(w => { s += `<polygon points="${P(w.ecken.map(c => [c[0] - o.dx, c[1] - o.dy]))}" fill="color-mix(in srgb,var(--win) 14%,transparent)" stroke="var(--win)" stroke-width="1.5" stroke-dasharray="5 3"/>`; }); } }
   rooms.forEach(r => { const c = toS(GM.centroid(r.kontur)); s += `<text x="${c[0].toFixed(1)}" y="${(c[1] - 2).toFixed(1)}" text-anchor="middle" font-size="13.5" font-weight="650" letter-spacing="-.01em" fill="var(--ink)">${esc(r.name)}</text><text x="${c[0].toFixed(1)}" y="${(c[1] + 15).toFixed(1)}" text-anchor="middle" font-size="12" fill="var(--mute)" style="font-variant-numeric:tabular-nums">${nf(r.flaeche_m2)} m²</text>`; });
-  if (st.tool === 'wall' && st.chain) { const pts = st.chain.pts.map(toS); if (st.hover) { const a = pts[pts.length - 1], h = toS(st.hover), L = Math.hypot(st.hover[0] - st.chain.pts[st.chain.pts.length - 1][0], st.hover[1] - st.chain.pts[st.chain.pts.length - 1][1]); s += `<line x1="${a[0]}" y1="${a[1]}" x2="${h[0]}" y2="${h[1]}" stroke="var(--sel)" stroke-width="2" stroke-dasharray="6 4"/><text x="${((a[0] + h[0]) / 2 + 8).toFixed(1)}" y="${((a[1] + h[1]) / 2 - 8).toFixed(1)}" font-size="14" font-weight="600" fill="var(--sel)">${nf(L / 1000)} m</text>`; } pts.forEach(c => { s += `<circle cx="${c[0]}" cy="${c[1]}" r="4" fill="var(--sel)"/>`; }); }
-  if (st.tool !== 'sel' && st.hover) { const c = toS(st.hover); s += `<circle cx="${c[0]}" cy="${c[1]}" r="6" fill="none" stroke="var(--sel)" stroke-width="2"/>`; }
+  if (st.tool === 'wall' && st.hover && st.snapInfo) st.snapInfo.guides.forEach(r => { const a = toS(r), b = toS(st.hover); s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="var(--sel)" stroke-width="1.2" stroke-dasharray="3 4"/>`; });
+  if (st.tool === 'wall' && st.chain) { const pts = st.chain.pts.map(toS), last = st.chain.pts[st.chain.pts.length - 1]; if (st.hover) { const a = pts[pts.length - 1], h = toS(st.hover), dx = st.hover[0] - last[0], dy = st.hover[1] - last[1], L = Math.hypot(dx, dy), deg = ((Math.atan2(-dy, dx) * 180 / Math.PI) + 360) % 360, schief = L > 0 && Math.abs(deg / 90 - Math.round(deg / 90)) > 1e-3; s += `<line x1="${a[0]}" y1="${a[1]}" x2="${h[0]}" y2="${h[1]}" stroke="var(--sel)" stroke-width="2" stroke-dasharray="6 4"/><text x="${((a[0] + h[0]) / 2 + 8).toFixed(1)}" y="${((a[1] + h[1]) / 2 - 8).toFixed(1)}" font-size="14" font-weight="600" fill="var(--sel)" style="paint-order:stroke;stroke:var(--paper);stroke-width:4px">${nf(L / 1000)} m${schief ? '  ' + deg.toFixed(1).replace('.', ',') + '°' : ''}</text>`; } pts.forEach(c => { s += `<circle cx="${c[0]}" cy="${c[1]}" r="4" fill="var(--sel)"/>`; }); }
+  if (st.tool !== 'sel' && st.hover) { const c = toS(st.hover), k = st.snapInfo ? st.snapInfo.kind : '', x = c[0].toFixed(1), y = c[1].toFixed(1);
+    s += k === 'Ecke' || k === 'Anfang' ? `<rect x="${(c[0] - 6).toFixed(1)}" y="${(c[1] - 6).toFixed(1)}" width="12" height="12" fill="none" stroke="var(--sel)" stroke-width="2"/>` : k === 'Mitte' ? `<path d="M${x} ${(c[1] - 7).toFixed(1)}L${(c[0] + 6.5).toFixed(1)} ${(c[1] + 5).toFixed(1)}H${(c[0] - 6.5).toFixed(1)}Z" fill="none" stroke="var(--sel)" stroke-width="2"/>` : k === 'Wand' ? `<path d="M${(c[0] - 5).toFixed(1)} ${(c[1] - 5).toFixed(1)}l10 10M${(c[0] + 5).toFixed(1)} ${(c[1] - 5).toFixed(1)}l-10 10" stroke="var(--sel)" stroke-width="2"/>` : `<circle cx="${x}" cy="${y}" r="6" fill="none" stroke="var(--sel)" stroke-width="2"/>`;
+    if (k === 'Anfang') s += `<text x="${(c[0] + 10).toFixed(1)}" y="${(c[1] - 10).toFixed(1)}" font-size="12" fill="var(--sel)" style="paint-order:stroke;stroke:var(--paper);stroke-width:4px">schließen</text>`; }
   svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s; svg.classList.toggle('sel', st.tool === 'sel');
 }
 
@@ -541,7 +560,7 @@ function renderRooms() {
 function renderProps() {
   const f = fl(), el = $('props'), sel = st.sel; if (!f) return;
   const head = t => `<h2>${t}</h2>`;
-  if (!sel) { el.innerHTML = head('Auswahl') + `<p class="small">${st.tool === 'wall' ? 'Punkte klicken oder Länge eingeben und Richtung wählen. Ein Klick auf den Anfangspunkt schließt die Kontur, Esc beendet die Wand.' : st.tool === 'open' ? 'Eine Wand anklicken, um dort eine Öffnung zu setzen.' : 'Wand, Öffnung oder Raum anklicken. Punkte lassen sich ziehen, Entf löscht, Strg+Z macht rückgängig.'}</p>`; return; }
+  if (!sel) { el.innerHTML = head('Auswahl') + `<p class="small">${st.tool === 'wall' ? 'Ersten Punkt klicken. Danach die Länge einfach tippen und mit Enter (Mausrichtung) oder einer Pfeiltaste setzen. Der Cursor fängt Ecken, Wandmitten, Wandachsen und Fluchtlinien. Rücktaste nimmt den letzten Punkt zurück, ein Klick auf den Anfang schließt die Kontur, Enter oder Esc beendet die Wand.' : st.tool === 'open' ? 'Eine Wand anklicken, um dort eine Öffnung zu setzen.' : 'Wand, Öffnung oder Raum anklicken. Punkte lassen sich ziehen, Entf löscht, Strg+Z macht rückgängig.'}</p>`; return; }
   const g = f.g, N = new Map(g.knoten.map(n => [n.id, n]));
   if (sel.kind === 'wall') { const w = g.waende.find(x => x.id === sel.id); if (!w) { st.sel = null; return renderProps(); } const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), ts = w.ts == null ? w.t / 2 : w.ts, lage = Math.abs(ts - w.t / 2) < 1 ? 'Wandmitte' : 'Wandkante';
     el.innerHTML = head(w.ext ? 'Außenwand' : 'Innenwand') + `<div class="grid2"><label class="f">Achslänge m<input value="${nf(L / 1000, 3)}" disabled></label><label class="f">Dicke cm<input id="p-t" inputmode="decimal" value="${nf(w.t / 10, 1)}"></label>
@@ -565,7 +584,7 @@ function renderProps() {
     $('p-n').onchange = e => upd({ name: e.target.value.trim() || r.name }); $('p-u').onchange = e => upd({ nutzung: e.target.value.trim() }); $('p-temp').onchange = e => upd({ temp: num(e.target.value) }); }
 }
 function updButtons() { $('undo').disabled = !st.undo.length; $('redo').disabled = !st.redo.length; }
-function hintText() { $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht das Modell, Mausrad zoomt' : st.tool === 'wall' ? (st.chain ? 'Nächsten Punkt klicken oder Länge eingeben und Richtung wählen, Esc beendet die Wand' : 'Ersten Punkt der Wand klicken') : st.tool === 'open' ? 'Wand anklicken, um Fenster oder Tür zu setzen' : 'Ziehen verschiebt den Plan, Mausrad zoomt, M blendet die Maße aus'; }
+function hintText() { $('hint').textContent = st.view !== '2d' ? 'Ziehen dreht das Modell, Mausrad zoomt' : st.tool === 'wall' ? (st.chain ? 'Klicken oder Länge tippen, dann Enter oder Pfeiltaste. Rücktaste zurück, Esc beendet' : 'Ersten Punkt der Wand klicken') : st.tool === 'open' ? 'Wand anklicken, um Fenster oder Tür zu setzen' : 'Ziehen verschiebt den Plan, Mausrad zoomt, M blendet die Maße aus'; }
 /* Seitenleiste: Register, ein-/ausblenden; neue Auswahl im Plan öffnet das Register „Auswahl“ */
 function setTab(t) { st.tab = t; document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === t)); document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== t; }); if (t === 'datei') renderNacharbeit(); if (t === 'dach') renderDachfenster(); }
 function selKey(x) { return x ? x.kind + ':' + (x.id || (x.mitte || []).join(',')) : ''; }
@@ -595,13 +614,13 @@ svg.addEventListener('pointermove', e => {
   if (!st.vw) return; const p = toW(e);
   if (st.pan) { st.vw.ox = st.pan.ox + e.clientX - st.pan.x; st.vw.oy = st.pan.oy + e.clientY - st.pan.y; draw2d(); return; }
   if (st.drag) { if (Math.hypot(e.clientX - st.drag.x0, e.clientY - st.drag.y0) > 4) st.drag.moved = true; if (st.drag.moved) { const others = fl().g.knoten.filter(n => n.id !== st.drag.id); let q = p.map(v => Math.round(v / 10) * 10); for (const n of others) if (Math.hypot(n.x - p[0], n.y - p[1]) < px(12)) q = [n.x, n.y]; st.drag.p = q; draw2d(); } return; }
-  if (st.tool !== 'sel') { st.hover = snap(p, st.tool === 'wall' && st.chain ? st.chain.pts[st.chain.pts.length - 1] : null).p; if (st.tool === 'open') { const h = hit(p); st.hover = h && h.kind === 'wall' ? st.hover : null; } draw2d(); }
+  if (st.tool !== 'sel') { const sp = snap(p, st.tool === 'wall' && st.chain ? st.chain.pts[st.chain.pts.length - 1] : null); st.hover = sp.p; st.snapInfo = st.tool === 'wall' ? sp : null; if (st.tool === 'open') { const h = hit(p); st.hover = h && h.kind === 'wall' ? st.hover : null; } draw2d(); }
 });
 svg.addEventListener('pointerup', () => {
   if (st.drag) { const d = st.drag; st.drag = null; if (d.moved) change(g => GM.edit.moveNode(g, d.id, d.p[0], d.p[1])); else { st.sel = null; draw2d(); } }
   st.pan = null;
 });
-svg.addEventListener('pointerleave', () => { if (st.tool !== 'sel') { st.hover = null; draw2d(); } });
+svg.addEventListener('pointerleave', () => { if (st.tool !== 'sel') { st.hover = null; st.snapInfo = null; draw2d(); } });
 svg.addEventListener('wheel', e => { e.preventDefault(); const r = svg.getBoundingClientRect(); zoomAt(e.deltaY > 0 ? 1 / 1.15 : 1.15, e.clientX - r.left, e.clientY - r.top); }, { passive: false });
 
 /* ---------- 3D ---------- */
@@ -684,7 +703,12 @@ $('z-in').addEventListener('click', () => zoomAt(1.3, svg.clientWidth / 2, svg.c
 $('w-typ').addEventListener('change', e => { $('w-t').value = e.target.value === 'aussen' ? '36,5' : '11,5'; $('w-bezug').disabled = e.target.value !== 'aussen'; });
 $('w-ortho').addEventListener('click', e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true'));
 document.querySelectorAll('#wallbar [data-dir]').forEach(b => b.addEventListener('click', () => placeByLength(+b.dataset.dir)));
-$('w-len').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); placeByLength(null); } });
+$('w-len').addEventListener('keydown', e => { const dir = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: 270 }[e.key];
+  if (e.key === 'Enter') { e.preventDefault(); if ($('w-len').value.trim()) placeByLength(null); else if (st.chain) { $('w-len').blur(); endChain(false); } }
+  else if (dir != null && $('w-len').value.trim()) { e.preventDefault(); placeByLength(dir); }
+  else if (e.key === 'Backspace' && !$('w-len').value && st.chain) { e.preventDefault(); backChain(); }
+  else if (e.key === 'Escape' && $('w-len').value) { e.preventDefault(); e.stopPropagation(); $('w-len').value = ''; $('w-len').blur(); } });
+function backChain() { const ch = st.chain; if (!ch) return; if (ch.segs.length) { undoRedo(st.undo, st.redo); st.redo.pop(); ch.segs.pop(); } ch.pts.pop(); st.chain = ch.pts.length ? ch : null; refresh(); }
 $('w-done').addEventListener('click', () => endChain(false));
 $('o-typ').addEventListener('change', e => { const d = { fenster: ['1,20', '1,40', '0,90'], fenstertuer: ['1,00', '2,10', '0,00'], innentuer: ['0,885', '2,01', '0,00'], aussentuer: ['1,01', '2,135', '0,00'] }[e.target.value]; $('o-b').value = d[0]; $('o-h').value = d[1]; $('o-brh').value = d[2]; });
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
@@ -693,7 +717,12 @@ document.addEventListener('keydown', e => {
   const inField = /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !inField) { e.preventDefault(); undoRedo(st.undo, st.redo); return; }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !inField) { e.preventDefault(); undoRedo(st.redo, st.undo); return; }
-  if (e.key === 'Escape') { if (st.chain) endChain(false); else { st.sel = null; refresh(); } return; }
+  if (e.key === 'Escape') { if (inField) document.activeElement.blur(); if (st.chain) endChain(false); else { st.sel = null; refresh(); } return; }
+  // laufende Wand: Ziffern öffnen die Längeneingabe, Rücktaste nimmt den letzten Punkt zurück, Enter beendet
+  if (st.tool === 'wall' && st.chain && !inField && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (/^[0-9.,]$/.test(e.key)) { e.preventDefault(); $('w-len').value = e.key; $('w-len').focus(); return; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); backChain(); return; }
+    if (e.key === 'Enter') { e.preventDefault(); endChain(false); return; } }
   // Tastenkürzel für die Arbeit am PC: V Auswahl, W Wand, O Öffnung, 1/2/3 Ansicht, F ganzer Plan, Bild↑/↓ Geschoss, S Seitenleiste
   if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey) { const k = e.key.toLowerCase(), fi = st.floors.findIndex(x => x.id === st.fid);
     const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); },

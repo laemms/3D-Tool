@@ -48,6 +48,21 @@ with sync_playwright() as pw:
     # Raum umbenennen
     pg.click('#t-sel'); k = pg.evaluate('__gm.st.vw.k'); pg.mouse.click(sx + 1500 * k, sy + 1000 * k); pg.wait_for_timeout(150); pg.fill('#p-n', 'Lager'); pg.press('#p-n', 'Enter'); pg.wait_for_timeout(150)
     assert 'Lager' in rooms(pg); print('Umbenennen ok')
+    # Wand per Tastatur: Länge tippen, Pfeiltaste; falsche Wand mit Rücktaste zurücknehmen
+    pg.click('#t-wall'); pg.mouse.click(sx + 6000 * k, sy); pg.wait_for_timeout(100)
+    for keys, arrow in [('2', 'ArrowRight'), ('1,5', 'ArrowDown'), ('9', 'ArrowLeft')]:
+        pg.keyboard.type(keys); pg.keyboard.press(arrow); pg.wait_for_timeout(80)
+    pg.keyboard.press('Backspace'); pg.wait_for_timeout(120)
+    assert len(pg.evaluate('__gm.st.chain.pts')) == 3, pg.evaluate('__gm.st.chain')
+    P1 = pg.evaluate('__gm.st.chain.pts[1]')
+    for keys, arrow in [('2', 'ArrowLeft'), ('1,5', 'ArrowUp')]:
+        pg.keyboard.type(keys); pg.keyboard.press(arrow); pg.wait_for_timeout(80)
+    pg.wait_for_timeout(200); r = rooms(pg); assert pg.evaluate('__gm.st.chain') is None and '3,00' in r, r; print('Tastatur-Wand ok')
+    # Fangen: Ecke und Fluchtlinie
+    pg.mouse.click(sx + 6000 * k + 3, sy + 2); f = pg.evaluate('__gm.st.snapInfo'); print('Fang Ecke:', f['kind'])
+    pg.keyboard.press('Escape'); c = P1 + pg.evaluate('[__gm.st.vw.k, __gm.st.vw.ox, __gm.st.vw.oy]')
+    pg.mouse.move(box['x'] + c[0] * c[2] + c[3] + 3, box['y'] + (c[1] + 3500) * c[2] + c[4]); pg.wait_for_timeout(60); f = pg.evaluate('__gm.st.snapInfo'); h = pg.evaluate('__gm.st.hover'); print('Fang Flucht:', f['kind'], h, c[:2]); pg.screenshot(path='/tmp/gm_fang.png', clip={'x': box['x'] + c[0]*c[2] + c[3] - 260, 'y': box['y'] + c[1]*c[2] + c[4] - 120, 'width': 420, 'height': 300})
+    assert f['kind'] == 'Flucht' and h[0] == c[0]; pg.keyboard.press('Escape'); pg.click('#t-sel')
     pg.wait_for_timeout(1800); saved = pg.evaluate('window.__saved'); last = saved[-1][1]
     kg = [g for g in last['geschosse'] if g['name'] == 'KG'][0]
     print('Gespeichert:', saved[-1][0], 'Version', last['version'], 'KG Räume', [(x['name'], x['flaeche_m2']) for x in kg['raeume']], 'Öffnungen', len(kg['oeffnungen']))
