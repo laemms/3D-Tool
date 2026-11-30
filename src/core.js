@@ -211,6 +211,34 @@
     setWall: (g, id, patch) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (!w) return g; const t0 = w.t, side = (w.ts == null ? t0 / 2 : w.ts) / (t0 || 1); Object.assign(w, patch); if (patch.t != null && patch.ts == null) w.ts = Math.round(patch.t * side * 2) / 2; return h; },
     flipWall: (g, id) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (w) w.ts = w.t - (w.ts == null ? w.t / 2 : w.ts); return h; },
     addOpening: (g, wallId, center, props) => { const h = clone(g), w = h.waende.find(x => x.id === wallId); if (!w) return g; const [a, b] = wallEnds(h, w), L = len(sub(b, a)), breite = Math.min(props.breite, L - 20); if (breite < 200) return g; const id = 'o' + (1 + Math.max(0, ...h.oeffnungen.map(o => +String(o.id).slice(1) || 0))); h.oeffnungen.push({ id, eigen: true, wand: wallId, typ: props.typ, breite, hoehe: props.hoehe, brh: props.brh, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, center - breite / 2))) }); return h; },
+    // Wand an der Stelle s (mm ab Wandanfang) teilen: neuer Knoten, beide Teile behalten Dicke, Seite und Öffnungen
+    splitWall: (g, id, s) => { const w = g.waende.find(x => x.id === id); if (!w) return g; const [a, b] = wallEnds(g, w), L = len(sub(b, a)); if (s < 60 || s > L - 60) return g;
+      const p = [Math.round(a[0] + (b[0] - a[0]) * s / L), Math.round(a[1] + (b[1] - a[1]) * s / L)];
+      return rebuild(g, toSegs(g).flatMap(x => x.src !== id ? [x] : [{ ...x, b: p }, { ...x, a: p }])); },
+    // Knoten mit genau zwei fluchtenden, gleich dicken Wänden entfernen (Wände zusammenführen)
+    mergeNode: (g, nid) => { const ws = g.waende.filter(w => w.a === nid || w.b === nid); if (ws.length !== 2) return g; const N = nodeMap(g), P = id => [N.get(id).x, N.get(id).y];
+      const [w1, w2] = ws, o1 = w1.a === nid ? w1.b : w1.a, o2 = w2.a === nid ? w2.b : w2.a, d1 = sub(P(nid), P(o1)), d2 = sub(P(o2), P(nid));
+      if (Math.abs(cross(d1, d2)) > 1e-3 * len(d1) * len(d2) || dot(d1, d2) <= 0 || w1.t !== w2.t || !!w1.ext !== !!w2.ext) return g;
+      const ts1 = w1.ts == null ? w1.t / 2 : w1.ts, ts = w1.b === nid ? ts1 : w1.t - ts1;
+      return rebuild(g, [...toSegs(g).filter(x => x.src !== w1.id && x.src !== w2.id), { a: P(o1), b: P(o2), t: w1.t, ts, ext: !!w1.ext }]); },
+    // Wandende bis zur nächsten Wandachse in Wandrichtung verlängern (freies Ende: Knoten wandert, sonst neues Wandstück)
+    extendWall: (g, id, nid) => { const w = g.waende.find(x => x.id === id); if (!w || (w.a !== nid && w.b !== nid)) return g; const N = nodeMap(g), P = k => [N.get(k).x, N.get(k).y];
+      const e = P(nid), o = P(w.a === nid ? w.b : w.a), d = sub(e, o), L = len(d), u = [d[0] / L, d[1] / L]; let best = null;
+      for (const v of g.waende) { if (v.id === id || v.a === nid || v.b === nid || isHilf(v)) continue; const a = P(v.a), b = P(v.b), f = sub(b, a), den = cross(u, f); if (Math.abs(den) < 1e-9) continue;
+        const t = cross(sub(a, e), f) / den, r = cross(sub(a, e), u) / den; if (t > 1 && r >= -1e-6 && r <= 1 + 1e-6 && (!best || t < best)) best = t; }
+      if (!best || best > 30000) return g; const q = [Math.round(e[0] + u[0] * best), Math.round(e[1] + u[1] * best)];
+      const grad = g.waende.filter(x => x.a === nid || x.b === nid).length;
+      if (grad === 1) { const h = clone(g); const n = h.knoten.find(k => k.id === nid); n.x = q[0]; n.y = q[1]; return rebuild(h, toSegs(h), openingPoints(g)); }
+      const ts = w.ts == null ? w.t / 2 : w.ts, gleich = w.b === nid; return rebuild(g, [...toSegs(g), { a: e, b: q, t: w.t, ts: gleich ? ts : w.t - ts, ext: !!w.ext }]); },
+    // Wand parallel verschieben (d mm in Richtung der S-Seite-Normalen); angeschlossene Wände ziehen mit, Öffnungen der Wand wandern mit
+    moveWall: (g, id, d) => { const w = g.waende.find(x => x.id === id); if (!w || !d) return g; const [a, b] = wallEnds(g, w), u = sub(b, a), L = len(u), n = [-u[1] / L, u[0] / L];
+      const h = clone(g); [w.a, w.b].forEach(k => { const m = h.knoten.find(x => x.id === k); m.x = Math.round(m.x + n[0] * d); m.y = Math.round(m.y + n[1] * d); });
+      const pts = openingPoints(g).map(pt => pt.o.wand === id ? { ...pt, m: [pt.m[0] + n[0] * d, pt.m[1] + n[1] * d] } : pt); return rebuild(h, toSegs(h), pts); },
+    // mehrere Wände und Öffnungen auf einmal löschen
+    deleteMany: (g, wallIds, openIds) => { const W = new Set(wallIds), O = new Set(openIds); let h = g;
+      for (const oid of O) h = edit.deleteOpening(h, oid); if (!W.size) return h; let rest = toSegs(h).filter(x => !W.has(x.src)); const key = p => p[0] + ',' + p[1], echt = new Set(rest.filter(x => x.t >= 20).flatMap(x => [key(x.a), key(x.b)]));
+      rest = rest.filter(x => x.t >= 20 || (echt.has(key(x.a)) && echt.has(key(x.b)))); // verwaiste Hilfskanten mit entfernen
+      return rebuild(h, rest, openingPoints({ ...h, oeffnungen: h.oeffnungen.filter(o => !W.has(o.wand)) })); },
     // Öffnungen aus der Bestandsaufnahme (quelle) bleiben dort führend; eine Änderung im Editor ersetzt sie dauerhaft, Löschen blendet sie aus
     setOpening: (g, id, patch) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); if (o) { Object.assign(o, patch); if (o.quelle) { o.ersetzt = o.quelle; delete o.quelle; } } return h; },
     deleteOpening: (g, id) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); h.oeffnungen = h.oeffnungen.filter(x => x.id !== id); if (o && (o.quelle || o.ersetzt)) h.oeffnungen.push({ id: o.id, ersetzt: o.quelle || o.ersetzt, geloescht: true, wand: null }); return h; }

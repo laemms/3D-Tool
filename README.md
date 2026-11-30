@@ -108,6 +108,13 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Raumtrennung ohne Wand (offener Übergang) geht als 2-cm-Wand „Virtuelle Wand“ ins IFC: Raumtool 3D (K12) trennt
   Räume nur an Wänden, ignoriert `IfcVirtualElement` und Wände unter 2 cm (Test 25.11.2026). Kostet je Raum ~0,04 m².
 
+- Bearbeiten am PC: Wand ziehen = parallel verschieben (Vorschau mit Maß; `edit.moveWall`, Öffnungen wandern mit), Feld
+  „Parallel verschieben cm“, Achslänge änderbar (Wandende wandert). Rechtsklick-Menü: Wand hier/in der Mitte teilen
+  (`edit.splitWall`), bis zur nächsten Wand verlängern (`edit.extendWall`), Öffnung hier einsetzen, Außen/Innen, Seite, löschen;
+  am Knoten Wände zusammenführen (`edit.mergeNode`, nur fluchtend und gleich dick). Mehrfachauswahl: Umschalt/Strg + Klick,
+  Umschalt + Ziehen (Rahmen: Wände ganz innen, Öffnungen mit Mitte innen), Strg + A; gemeinsam Dicke und Typ ändern, löschen
+  (`edit.deleteMany`, verwaiste Hilfskanten fallen mit weg). Mittlere Maustaste verschiebt den Plan immer. Test: `test/bedienung_test.py`.
+
 ### Mehrfamilienhaus (bis 20 WE und mehr)
 
 - Wohneinheiten: Raumfeld `we` („WE 03“). `GM.wohneinheiten(floors, anzahl)` erkennt sie: allgemeine Räume (unbeheizt, Treppenhaus,
