@@ -71,6 +71,7 @@ with sync_playwright() as pw:
     assert not pg.is_disabled('#df-add'), 'Dachfenster: keine Dachflächen'
     pg.click('#ifc'); pg.wait_for_timeout(500); print('IFC:', pg.inner_text('#saveinfo'), pg.evaluate('window.__files'))
     assert pg.evaluate('window.__files.length') == 4 and pg.evaluate('window.__files[3][2]').endswith('_Flaechen.csv') and pg.evaluate('window.__files[1][2]').endswith('_Gebaeudemodell.json') and pg.evaluate('window.__files[2][2]').endswith('_Raumtool_Nacharbeit.txt')
+    pg.click('#panel [data-tab="pruefung"]'); pg.wait_for_timeout(200); ab = pg.inner_text('#ablauf'); print('Ablauf:', ab.replace('\n', ' | ')[:300]); assert 'Aktuell' in ab and 'Bestandsaufnahme übernommen' in ab, ab
     pg.click('#v3d'); pg.wait_for_timeout(1000); pg.screenshot(path='/tmp/gm_3d.png')
     pg.set_viewport_size({'width':390,'height':844}); pg.click('#v2d'); pg.wait_for_timeout(300); pg.screenshot(path='/tmp/gm_phone.png', full_page=True)
     print('Fehler:', errs); b.close()

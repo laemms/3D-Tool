@@ -163,6 +163,11 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Beheizt- und WE-Zone gewann „Beheizt“. Seit T17 liegen Räume mit Wohneinheit nur in ihrer WE-Zone, allgemeine Räume in
   Beheizt/Unbeheizt → in „Flächen/Volumina“ mit Ordnung „Raum-Zonen“ erscheinen WE 01 … WE 20 mit ihren Räumen.
 - Flachdach (T16, Testhaus A): 0 Fehler, Dachplatte wird als Dach übernommen (vorher degeneriertes Profil).
+- Geschossdialog nach dem Import: Niveau und Geschosshöhe aus der IFC, „Keine autom. Deckenplatten“ angehakt (die IFC-Decken
+  liegen auf dem Layer Deckenplatten), Rohdecke aber 25 cm Vorgabe und lichte Höhe daraus (EG 255 statt 259 cm) → Nacharbeit nennt
+  je Geschoss Rohdecke und lichte Höhe.
+- Ablauf im Prüfung-Reiter: Bestandsaufnahme, Dach, Wohneinheiten (MFH), Prüfung, Export (Stand je Projekt in localStorage
+  `gm.export.<id>` als Inhaltssignatur ohne Zeitstempel: „aktuell“ oder „seitdem geändert“), Raumtool-Import.
 
 ### Tests (Stand 30.11.2026)
 

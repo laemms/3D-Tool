@@ -122,6 +122,9 @@ tr.on td{background:var(--soft)}
   .blatt{break-after:page;font-family:inherit}.blatt.a3{page:a3}.blatt:last-child{break-after:auto}
   .blatt header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:.3mm solid #000;padding-bottom:2mm;margin-bottom:4mm;font-size:10pt}
   .blatt header b{font-size:13pt}.blatt footer{display:flex;justify-content:space-between;font-size:8pt;color:#444;margin-top:3mm}.blatt svg{display:block;margin:0 auto}}
+.ablauf{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:2px}.ablauf li{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:6px 0;font-size:14px;align-items:start}
+.ablauf li b{font-weight:600;color:var(--ink)}.ablauf li span{color:var(--mute);font-size:13px;display:block}.ablauf i{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.ablauf .ok i{background:var(--soft);color:var(--accent)}.ablauf .offen i{background:#fbeedd;color:#a1561a}.ablauf .info i{background:var(--paper);color:var(--mute)}
 .btn.small{min-height:32px;font-size:13px;padding:0 11px}
 .werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
 .werow p{margin:0}.werow .btn{flex-shrink:0}.warnc{color:#a1561a;font-weight:600}
@@ -228,7 +231,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   </div>
   <section class="pane" data-pane="auswahl" id="props"><h2>Auswahl</h2><p class="lead">Wand, Öffnung oder Raum anklicken. Punkte lassen sich ziehen, Entf löscht, Strg+Z macht rückgängig.</p></section>
   <section class="pane" data-pane="raeume" hidden><h2>Räume</h2><div id="webar"></div><div id="rooms"></div><div id="kopie"></div></section>
-  <section class="pane" data-pane="pruefung" id="pruefcard" hidden><h2 id="pruef-h">Prüfung</h2><div id="pruef"></div></section>
+  <section class="pane" data-pane="pruefung" id="pruefcard" hidden><h2>Ablauf</h2><ol class="ablauf" id="ablauf"></ol><h2 id="pruef-h">Prüfung</h2><div id="pruef"></div></section>
   <section class="pane" data-pane="dach" id="dachcard" hidden><h2>Dach</h2>
     <div class="gridlab">
       <label for="d-form">Form</label><select id="d-form"><option value="sattel">Satteldach</option><option value="walm">Walmdach</option><option value="zelt">Zeltdach</option><option value="pult">Pultdach</option><option value="flach">Flachdach</option><option value="kein">kein Dach</option></select>
@@ -393,6 +396,22 @@ async function saveLocalFile(name, txt, extra) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/x-step' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   return 'IFC heruntergeladen: ' + name;
 }
+const docSig = d => hashStr(JSON.stringify({ ...d, geaendert: 0 })); // Inhalt ohne Zeitstempel
+const hashStr = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
+function exportMerken(pid, doc) { try { localStorage.setItem('gm.export.' + pid, JSON.stringify({ t: Date.now(), h: docSig(doc) })); } catch (e) { /* nur Hinweis im Ablauf */ } sidePanels(); }
+/* Ablauf für ein Projekt (Prüfung-Reiter): von der Bestandsaufnahme bis zur Nacharbeit in Raumtool, mit Stand je Schritt */
+function renderAblauf() { const box = $('ablauf'), p = st.projects[st.pid]; if (!p || !box) return; const doc = docC(), rs = st.floors.reduce((a, f) => a + GM.roomsWithMeta(f.g, f.meta).length, 0), li = [];
+  const P = (stand, titel, text) => li.push(`<li class="${stand}"><i>${stand === 'ok' ? '✓' : stand === 'offen' ? '!' : '·'}</i><div><b>${esc(titel)}</b><span>${esc(text)}</span></div></li>`);
+  P(rs ? 'ok' : 'offen', 'Bestandsaufnahme übernommen', rs ? st.floors.length + ' Geschosse, ' + rs + ' Räume' : 'Noch keine Räume: in der Bestandsaufnahme erfassen oder hier Wände zeichnen');
+  const list = pruefC(), w = list.filter(x => x.lv === 'warn').length;
+  P(st.dach && st.dach.gesetzt ? 'ok' : 'offen', 'Dach eingestellt', st.dach && st.dach.gesetzt ? ({ sattel: 'Satteldach', walm: 'Walmdach', pult: 'Pultdach', zelt: 'Zeltdach', flach: 'Flachdach', kein: 'kein Dach' }[st.dach.form] || st.dach.form) + (st.dach.form !== 'kein' && st.dach.form !== 'flach' ? ' ' + st.dach.neigung + '°' : '') + ', ' + (st.dach.bezug === 'boden' ? 'ausgebaut' : 'auf der obersten Decke') : 'Vorschlag aus der Bestandsaufnahme prüfen (Reiter Dach)');
+  if (weModus()) { const ist = new Set(st.floors.flatMap(f => (f.meta || []).map(m => m.we).filter(Boolean))).size, soll = weSoll(); P(ist && (!soll || ist === soll) ? 'ok' : 'offen', 'Wohneinheiten zugeordnet', ist + (soll ? ' von ' + soll : '') + ' Wohneinheiten (Reiter Räume)'); }
+  P(w ? 'offen' : 'ok', 'Prüfung', w ? w + (w === 1 ? ' Warnung' : ' Warnungen') + ' unten abarbeiten' : 'Keine Warnungen' + (list.length ? ', ' + list.length + ' Hinweise' : ''));
+  let ex = null; try { ex = JSON.parse(localStorage.getItem('gm.export.' + st.pid) || 'null'); } catch (e) { /* ohne Speicher kein Exportstand */ }
+  const aktuell = ex && ex.h === docSig(doc), wann = ex ? new Date(ex.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  P(aktuell ? 'ok' : 'offen', 'IFC exportiert', !ex ? 'Noch nicht exportiert (Knopf „IFC exportieren“ oben)' : aktuell ? 'Aktuell, ' + wann : 'Am ' + wann + ', seitdem geändert: erneut exportieren');
+  P('info', 'In Raumtool 3D importieren', 'Neues Projekt, dann Importieren → IFC-Import; danach die Nacharbeit-Liste (Reiter Datei) abarbeiten');
+  box.innerHTML = li.join(''); }
 async function exportIfc() {
   const p = st.projects[st.pid]; if (!p) return; const info = $('saveinfo'), F = st.firma || {};
   const base = String(p.name || p.id).replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Projekt', name = base + '_Gebaeudemodell.ifc';
@@ -404,7 +423,7 @@ async function exportIfc() {
   const jname = base + '_Gebaeudemodell.json', jtxt = JSON.stringify({ format: 'gebaeudemodell-pruefdaten/1', stand: '__BUILD__', erzeugt: new Date().toISOString(), projekt: p, modell: doc0, gespeichert: st.models[p.id] || null });
   let txt; try { txt = GMIFC.exportIFC(doc0, { bearbeiter: F.bearbeiter || '', organisation: F.marke || 'cL-energiePlan', nord: (p.objekt || {}).nord || 0 }); } catch (e) { info.textContent = 'IFC konnte nicht erzeugt werden: ' + e.message; return; }
   $('ifc').disabled = true; info.textContent = 'IFC wird übergeben …'; let why = '';
-  if (st.local) { try { info.textContent = await saveLocalFile(name, txt, [{ name: jname, txt: jtxt }, ntxt && { name: nname, txt: ntxt }, ftxt && { name: fname, txt: ftxt }].filter(Boolean)) + sum; } catch (e) { info.textContent = e && e.name === 'AbortError' ? 'Abgebrochen.' : 'IFC konnte nicht gespeichert werden: ' + ((e && e.message) || e); } $('ifc').disabled = false; return; }
+  if (st.local) { try { info.textContent = await saveLocalFile(name, txt, [{ name: jname, txt: jtxt }, ntxt && { name: nname, txt: ntxt }, ftxt && { name: fname, txt: ftxt }].filter(Boolean)) + sum; exportMerken(p.id, doc0); } catch (e) { info.textContent = e && e.name === 'AbortError' ? 'Abgebrochen.' : 'IFC konnte nicht gespeichert werden: ' + ((e && e.message) || e); } $('ifc').disabled = false; return; }
   try {
     const mcp = window.claude && window.claude.use ? await window.claude.use('mcp') : null; if (!mcp) throw { code: 'server_not_connected' };
     let dir = (F.scOrdner || '').trim();
@@ -414,10 +433,10 @@ async function exportIfc() {
     try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, jname), content: jtxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
     if (ntxt) try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, nname), content: ntxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
     if (ftxt) try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, fname), content: ftxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
-    info.textContent = 'IFC liegt im Übergabeordner: ' + path + sum + (ntxt ? ' Nacharbeit für Raumtool: ' + nname + '.' : '') + (ftxt ? ' Flächenliste: ' + fname + '.' : ''); $('ifc').disabled = false; return;
+    info.textContent = 'IFC liegt im Übergabeordner: ' + path + sum + (ntxt ? ' Nacharbeit für Raumtool: ' + nname + '.' : '') + (ftxt ? ' Flächenliste: ' + fname + '.' : ''); $('ifc').disabled = false; exportMerken(p.id, doc0); return;
   } catch (e) { why = e && e.code ? fsMsg(e) : (e && e.message) || String(e); }
   try { const dl = await window.claude.use('downloads'); if (!dl) throw new Error('Download nicht verfügbar'); await dl.save({ filename: base + '_Gebaeudemodell_IFC.zip', data: zipOne(name, txt) });
-    info.textContent = why + ' Die IFC wurde stattdessen als ZIP angeboten (' + base + '_Gebaeudemodell_IFC.zip). Vor dem Import in Raumtool 3D entpacken.'; }
+    info.textContent = why + ' Die IFC wurde stattdessen als ZIP angeboten (' + base + '_Gebaeudemodell_IFC.zip). Vor dem Import in Raumtool 3D entpacken.'; exportMerken(p.id, doc0); }
   catch (e2) { info.textContent = why + ' Download ebenfalls nicht möglich: ' + ((e2 && (e2.message || e2.code)) || e2) + '.'; }
   $('ifc').disabled = false;
 }
@@ -616,7 +635,7 @@ function renderDach() { const d = st.dach || {}; for (const [id, k, f] of DF) { 
   const walm = d.form === 'walm' || d.form === 'zelt'; $('d-first').disabled = walm || d.form === 'flach' || d.form === 'kein'; $('d-uo').disabled = walm || d.form === 'kein';
   const r = st.pid ? dachC() : null; $('d-info').textContent = r ? 'Traufe ' + (r.traufhoehe / 1000).toFixed(2).replace('.', ',') + ' m, First ' + (r.firsthoehe / 1000).toFixed(2).replace('.', ',') + ' m über ±0 (über ' + (st.floors.find(f => f.id === r.geschoss) || {}).name + '). ' + (r.teile && r.teile.length > 1 ? 'Grundriss in ' + r.teile.length + ' Dachteile zerlegt (Kehlen; schmale Anbauten mit Pult- oder Schleppdach).' : 'Grundriss: Außenumriss als Rechteck.') + (walm ? ' Walm: First längs, Überstand Traufe ringsum.' : '') + (r.bezug === 'boden' ? ' Wände und Räume des Dachgeschosses enden an der Dachunterseite.' : '') : 'Kein Dach im Modell.'; }
 for (const [id, k, f] of DF) $(id).addEventListener('change', e => { const v = f ? num(e.target.value) : e.target.value; if (f && (v == null || v < 0)) { renderDach(); return; } st.dach = { ...st.dach, [k]: f ? Math.round(v * f) : v, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); if (st.view === 'haus') draw3d(); });
-function sidePanels() { if (st.sideT) return; st.sideT = setTimeout(() => { st.sideT = 0; renderDach(); if (st.tab === 'dach') renderDachfenster(); renderPruefung(); renderNacharbeit(); }, 0); }
+function sidePanels() { if (st.sideT) return; st.sideT = setTimeout(() => { st.sideT = 0; renderDach(); if (st.tab === 'dach') renderDachfenster(); renderPruefung(); renderAblauf(); renderNacharbeit(); }, 0); }
 /* ---------- Prüfung (wie vor dem Raumtool-Import) ---------- */
 function renderPruefung() {
   const box = $('pruef'); if (!st.pid) { box.textContent = ''; return; } let list = [];

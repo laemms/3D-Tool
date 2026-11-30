@@ -341,8 +341,9 @@
   function nacharbeit(doc, opts = {}) {
     const fs = (doc.geschosse || []).filter(f => (f.waende || []).some(w => !GM.isHilf(w))), out = [], m = v => String(Math.round(v) / 1000).replace('.', ','), cm = v => String(Math.round(v / 10 * 10) / 10).replace('.', ',');
     const DA = doc.dach ? GM.dach(doc, doc.dach) : null;
-    out.push({ titel: 'Geschosse: Rohdecke eintragen', punkte: fs.map((f, i) => { const rd = f.rohdecke_mm, nx = fs[i + 1];
-      return (f.name || f.id) + ': Niveau ' + m(f.niveau_mm || 0) + ' m, Geschosshöhe ' + m(nx && nx.niveau_mm != null && f.niveau_mm != null ? nx.niveau_mm - f.niveau_mm : f.geschossHoehe_mm || 2800) + ' m, Rohdecke ' + (rd ? cm(rd) + ' cm' : 'nicht erfasst') + (rd && Math.abs(rd - 250) < 5 ? ' (wie Raumtool-Vorgabe)' : ''); }) });
+    // Raumtool 3D übernimmt Niveau und Geschosshöhe, setzt im Geschossdialog aber Rohdecke 25 cm (Test 30.11.2026); die Deckenplatten kommen aus der IFC
+    out.push({ titel: 'Geschosse: Rohdecke im Geschossdialog eintragen (Raumtool setzt 25 cm vor; Niveau und Geschosshöhe kommen aus der IFC)', punkte: fs.map((f, i) => { const rd = f.rohdecke_mm, nx = fs[i + 1];
+      return (f.name || f.id) + ': Rohdecke ' + (rd ? cm(rd) + ' cm' : 'nicht erfasst') + (rd && Math.abs(rd - 250) < 5 ? ' (wie Raumtool-Vorgabe, nichts zu tun)' : '') + ', lichte Höhe ' + cm(f.lichteHoehe_mm || 2500) + ' cm (Niveau ' + m(f.niveau_mm || 0) + ' m, Geschosshöhe ' + m(nx && nx.niveau_mm != null && f.niveau_mm != null ? nx.niveau_mm - f.niveau_mm : f.geschossHoehe_mm || 2800) + ' m)'; }) });
     const rp = []; fs.forEach(f => { const rs = GM.roomsWithMeta(f, f.raeume || []), grp = new Map(); rs.forEach(r => { const k = r.beheizt === 'nein' ? 'unbeheizt' : r.temp != null && Number(r.temp) !== 20 ? String(r.temp).replace('.', ',') + ' °C' : null; if (!k) return; if (!grp.has(k)) grp.set(k, []); if (!grp.get(k).includes(r.name)) grp.get(k).push(r.name); });
       for (const [k, ns] of grp) rp.push((f.name || '') + ': ' + ns.join(', ') + ': ' + k); });
     if (rp.length) out.push({ titel: 'Räume: Konditionierung prüfen (Raum-Zonen sind angelegt)', punkte: rp });
