@@ -1,4 +1,5 @@
-"""Speichern großer Modelle: Aufteilen in ein Dokument je Geschoss und Wiederzusammensetzen beim Laden (eigene Testdaten)."""
+"""Speichern großer Modelle: Aufteilen in ein Dokument je Geschoss und Wiederzusammensetzen beim Laden;
+   Grundriss eines Geschosses in ein leeres übernehmen (Regelgeschoss). Eigene Testdaten."""
 import json, subprocess
 from playwright.sync_api import sync_playwright
 fx = json.loads(subprocess.check_output(['node', '/home/claude/3d-tool/tools/perf_fixture.js', 'Testhaus_D_MFH20']))
@@ -26,4 +27,11 @@ with sync_playwright() as pw:
     assert all('kontur' not in r for k in teile for r in store[k]['geschoss']['raeume'])
     b, pg, errs2 = offen(pw, list(store.values())); c = stand(pg); b.close()
     print('vorher', a, 'nachher', c); assert a == c and a['we'] == 20
-    print('Fehler:', errs + errs2); assert not errs and not errs2
+    # Regelgeschoss: 4. OG leer, Grundriss vom 3. OG übernehmen, Wohneinheiten neu nummeriert, Rückgängig
+    m = dict(fx['modell']); m['geschosse'] = [g if g['id'] != 'og4' else {**g, 'knoten': [], 'waende': [], 'oeffnungen': [], 'raeume': []} for g in m['geschosse']]
+    b, pg, errs3 = offen(pw, [m]); pg.evaluate("__gm.selectFloor('og4')"); pg.click('#panel [data-tab="raeume"]'); pg.wait_for_timeout(200)
+    pg.select_option('#k-von', 'og3'); pg.click('#k-ok'); pg.wait_for_timeout(300)
+    k = pg.evaluate("(() => { const f = __gm.st.floors.find(x => x.id === 'og4'); return { r: GM.roomsWithMeta(f.g, f.meta).length, eigen: f.g.oeffnungen.every(o => o.eigen), we: new Set(__gm.st.floors.flatMap(x => x.meta.map(m => m.we).filter(Boolean))).size }; })()")
+    print('Grundriss übernommen:', k); assert k == {'r': 21, 'eigen': True, 'we': 20}
+    pg.click('#undo'); pg.wait_for_timeout(200); assert pg.evaluate("__gm.st.floors.find(x => x.id === 'og4').g.waende.length") == 0; b.close()
+    print('Fehler:', errs + errs2 + errs3); assert not errs and not errs2 and not errs3

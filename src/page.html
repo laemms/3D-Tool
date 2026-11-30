@@ -116,6 +116,12 @@ tr.on td{background:var(--soft)}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0}#u-info{margin-top:6px}#u-info input{width:90px}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;margin:8px 0 14px;font-size:14px}.keys dt{font-weight:650;white-space:nowrap}.keys dd{margin:0;color:var(--mute)}
 #keys{max-width:560px;border:1px solid var(--line);border-radius:14px;padding:20px 22px;background:var(--surface);color:var(--ink)}#keys h2{margin:0 0 4px;font-size:18px}
+#druck{display:none}
+@page{size:A4 landscape;margin:10mm}@page a3{size:A3 landscape;margin:10mm}
+@media print{body>*:not(#druck){display:none!important}#druck{display:block;color:#000;background:#fff}
+  .blatt{break-after:page;font-family:inherit}.blatt.a3{page:a3}.blatt:last-child{break-after:auto}
+  .blatt header{display:flex;justify-content:space-between;align-items:baseline;border-bottom:.3mm solid #000;padding-bottom:2mm;margin-bottom:4mm;font-size:10pt}
+  .blatt header b{font-size:13pt}.blatt footer{display:flex;justify-content:space-between;font-size:8pt;color:#444;margin-top:3mm}.blatt svg{display:block;margin:0 auto}}
 .btn.small{min-height:32px;font-size:13px;padding:0 11px}
 .werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
 .werow p{margin:0}.werow .btn{flex-shrink:0}.warnc{color:#a1561a;font-weight:600}
@@ -218,7 +224,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
     <button role="tab" data-tab="auswahl" aria-selected="true">Auswahl</button><button role="tab" data-tab="raeume" aria-selected="false">Räume</button><button role="tab" data-tab="pruefung" aria-selected="false" id="tab-pruef">Prüfung</button><button role="tab" data-tab="dach" aria-selected="false">Dach</button><button role="tab" data-tab="datei" aria-selected="false">Datei</button>
   </div>
   <section class="pane" data-pane="auswahl" id="props"><h2>Auswahl</h2><p class="lead">Wand, Öffnung oder Raum anklicken. Punkte lassen sich ziehen, Entf löscht, Strg+Z macht rückgängig.</p></section>
-  <section class="pane" data-pane="raeume" hidden><h2>Räume</h2><div id="webar"></div><div id="rooms"></div></section>
+  <section class="pane" data-pane="raeume" hidden><h2>Räume</h2><div id="webar"></div><div id="rooms"></div><div id="kopie"></div></section>
   <section class="pane" data-pane="pruefung" id="pruefcard" hidden><h2 id="pruef-h">Prüfung</h2><div id="pruef"></div></section>
   <section class="pane" data-pane="dach" id="dachcard" hidden><h2>Dach</h2>
     <div class="gridlab">
@@ -250,6 +256,9 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
       <label class="chk"><input type="checkbox" id="u-sicht" checked> Unterlage zeigen (Taste U)</label>
       <div class="small" id="u-info"></div>
     </div>
+    <h3 class="sub">Pläne drucken</h3>
+    <p class="small">Alle Geschosse maßstäblich mit Raumnamen, Flächen und Außenmaßen, je Geschoss ein Blatt (A4 quer, große Grundrisse A3). Im Druckdialog „Als PDF speichern“ wählen.</p>
+    <div class="bar"><select id="dr-m" aria-label="Maßstab"><option value="0">Maßstab automatisch</option><option value="50">1:50</option><option value="100">1:100</option><option value="200">1:200</option></select><button id="dr-ok">Pläne drucken</button></div>
     <h3 class="sub">Nacharbeit in Raumtool</h3>
     <p class="small">Diese Angaben übernimmt Raumtool 3D nicht aus der IFC. Die Liste wird beim Export als Textdatei neben die IFC gelegt.</p>
     <div id="nach"></div>
@@ -257,7 +266,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
     <p class="stand" id="stand" title="Programmstand">Stand __BUILD__</p>
   </section>
 </aside>
-<div id="ctx" class="menu" role="menu" hidden></div>
+<div id="ctx" class="menu" role="menu" hidden></div><div id="druck" aria-hidden="true"></div>
 <dialog id="keys" aria-label="Tastenkürzel"><h2>Tastenkürzel</h2><dl class="keys">
 <dt>V · W · O</dt><dd>Auswahl, Wand, Öffnung</dd><dt>1 · 2 · 3</dt><dd>Grundriss, 3D, Haus</dd><dt>Bild ↑ · Bild ↓</dt><dd>Geschoss wechseln</dd>
 <dt>F</dt><dd>Ganzer Plan</dd><dt>M</dt><dd>Maße ein/aus</dd><dt>U</dt><dd>Planunterlage ein/aus</dd><dt>S</dt><dd>Seitenleiste ein/aus</dd>
@@ -339,6 +348,7 @@ function change(fn) {
   st.undo.push({ fid: f.id, s: before }); if (st.undo.length > 80) st.undo.shift(); st.redo = [];
   f.g = g2; f.meta = GM.roomsWithMeta(f.g, f.meta).map(metaOf); st.dirty = true; scheduleSave(); refresh();
 }
+const metaVon = (f, r) => ({ ...metaOf(r), soll: (f.meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null }); // Raumdaten eines beliebigen Geschosses
 const metaOf = r => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, we: r.we || '', mitte: r.mitte, soll: (fl().meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
 function undoRedo(from, to) { const e = from.pop(); if (!e) return; const f = st.floors.find(x => x.id === e.fid); if (!f) return; to.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); const o = JSON.parse(e.s); f.g = o.g; f.meta = o.meta; if (st.fid !== f.id) selectFloor(f.id); st.sel = null; st.dirty = true; scheduleSave(); refresh(); }
 function scheduleSave() { if (!st.db && !st.local) return; clearTimeout(st.saveTimer); setSync('Ungespeichert', 'warn'); st.saveTimer = setTimeout(save, 1500); }
@@ -626,10 +636,20 @@ function renderWE() { const box = $('webar'); if (!weModus()) { box.innerHTML = 
   box.innerHTML = `<div class="werow"><p class="small">${ist ? `<b>${ist}</b> Wohneinheit${ist === 1 ? '' : 'en'} zugeordnet` : 'Noch keine Wohneinheiten zugeordnet'}${soll ? ` · laut Bestandsaufnahme ${soll}` : ''}${ok ? '' : ' <span class="warnc">prüfen</span>'}</p><button class="btn small" id="we-auto" title="Wohneinheiten aus den Innentüren erkennen">Erkennen</button></div>`;
   $('we-auto').onclick = async () => { if (ist && !(await confirmBox('Die Wohneinheiten werden aus den Innentüren neu erkannt. Eigene Zuordnungen in allen Geschossen werden ersetzt.'))) return;
     const lab = GM.wohneinheiten(st.floors.map(f => ({ id: f.id, g: f.g, meta: f.meta })), soll || 0);
-    st.floors.forEach((f, i) => { const rs = GM.roomsWithMeta(f.g, f.meta); if (!rs.length) return; st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); f.meta = rs.map((r, k) => ({ ...metaOf(r), we: lab[i][k] || '' })); });
+    st.floors.forEach((f, i) => { const rs = GM.roomsWithMeta(f.g, f.meta); if (!rs.length) return; st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); f.meta = rs.map((r, k) => ({ ...metaVon(f, r), we: lab[i][k] || '' })); });
     st.redo = []; st.dirty = true; scheduleSave(); refresh(); }; }
+/* Grundriss eines anderen Geschosses übernehmen (Regelgeschoss im Mehrfamilienhaus, Nachzeichnen ohne Raumaufmaß):
+   Wände, Öffnungen (als eigene, damit die Bestandsaufnahme sie nicht ersetzt) und Raumnamen; Wohneinheiten werden neu erkannt. */
+function renderKopie() { const box = $('kopie'), f = fl(), andere = st.floors.filter(x => x.id !== st.fid && x.g.waende.some(w => !GM.isHilf(w))); if (!f || !andere.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<h3 class="sub">Grundriss übernehmen</h3><p class="small">${f.g.waende.length ? 'Ersetzt Wände, Öffnungen und Räume dieses Geschosses.' : 'Dieses Geschoss ist leer.'} Gleiche Lage wie im Quellgeschoss.</p><div class="bar"><select id="k-von" aria-label="Quellgeschoss">${andere.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="btn small" id="k-ok">Übernehmen</button></div>`;
+  $('k-ok').onclick = async () => { const q = st.floors.find(x => x.id === $('k-von').value); if (!q) return; if (f.g.waende.length && !(await confirmBox('Wände, Öffnungen und Räume von ' + f.name + ' werden durch die von ' + q.name + ' ersetzt.'))) return;
+    st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); st.redo = [];
+    const g = JSON.parse(JSON.stringify(q.g)); g.oeffnungen = g.oeffnungen.filter(o => !o.geloescht).map(o => { const { quelle, ersetzt, ...r } = o; return { ...r, eigen: true }; });
+    f.g = g; f.meta = GM.roomsWithMeta(q.g, q.meta).map(r => ({ ...metaVon(q, r), bestandsaufnahmeId: null, soll: null }));
+    if (weModus() && f.meta.some(m => m.we)) { const lab = GM.wohneinheiten(st.floors.map(x => ({ id: x.id, g: x.g, meta: x.meta })), weSoll() || 0); st.floors.forEach((x, i) => { const rs = GM.roomsWithMeta(x.g, x.meta); x.meta = rs.map((r, k) => ({ ...metaVon(x, r), we: lab[i][k] || '' })); }); }
+    st.dirty = true; scheduleSave(); refresh(true); $('saveinfo').textContent = 'Grundriss von ' + q.name + ' übernommen.'; }; }
 function renderRooms() {
-  const f = fl(); if (!f) return; renderWE(); const rs = GM.roomsWithMeta(f.g, f.meta), sum = rs.reduce((a, r) => a + r.flaeche_m2, 0), we = weModus(), ord = rs.map((_, i) => i); if (we) ord.sort((a, b) => (rs[a].we || '~').localeCompare(rs[b].we || '~', 'de', { numeric: true }) || rs[a].name.localeCompare(rs[b].name, 'de'));
+  const f = fl(); if (!f) return; renderWE(); renderKopie(); const rs = GM.roomsWithMeta(f.g, f.meta), sum = rs.reduce((a, r) => a + r.flaeche_m2, 0), we = weModus(), ord = rs.map((_, i) => i); if (we) ord.sort((a, b) => (rs[a].we || '~').localeCompare(rs[b].we || '~', 'de', { numeric: true }) || rs[a].name.localeCompare(rs[b].name, 'de'));
   $('rooms').innerHTML = rs.length ? `<table><thead><tr><th>Raum</th>${we ? '<th>WE</th>' : ''}<th class="r">m²</th><th class="r">Bestand m²</th></tr></thead><tbody>${ord.map(i => { const r = rs[i]; const m = f.meta.find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId), on = st.sel && st.sel.kind === 'room' && GM.inPoly(st.sel.mitte, r.kontur); return `<tr class="${on ? 'on' : ''}" data-i="${i}"><td>${esc(r.name)}</td>${we ? `<td>${r.we ? `<span class="wetag" style="color:${weFarbe(r.we, 1)}">${esc(r.we.replace(/^WE\s*/, ''))}</span>` : (GM.istAllgemein(r) ? '<span class="small">allg.</span>' : '–')}</td>` : ''}<td class="r">${nf(r.flaeche_m2)}</td><td class="r">${m && m.soll != null ? nf(m.soll) : '–'}</td></tr>`; }).join('')}<tr><td><b>Summe</b></td>${we ? '<td></td>' : ''}<td class="r"><b>${nf(sum)}</b></td><td></td></tr></tbody></table>` : '<p class="small">Noch keine geschlossenen Räume. Mit „Wand“ eine Kontur zeichnen.</p>';
   $('rooms').querySelectorAll('tr[data-i]').forEach(tr => tr.onclick = () => { const r = rs[+tr.dataset.i]; st.sel = { kind: 'room', mitte: r.mitte }; if (st.view !== '2d') setView('2d'); refresh(); });
 }
@@ -715,6 +735,36 @@ function uKlick(p) { const m = st.uMode; if (m.typ === 'lage' && m.pts.length ==
   $('u-info').innerHTML = `Strecke im Plan derzeit ${nf(d / 1000, 2)} m. Wirkliches Maß in m: <input id="u-L" inputmode="decimal" autofocus> <button class="btn small" id="u-ok">Übernehmen</button>`;
   const ok = () => { const L = num($('u-L').value); if (!(L > 0) || d < 1) return; const u = st.unter, k = L * 1000 / d, p1 = m.pts[0]; u.x = p1[0] - (p1[0] - u.x) * k; u.y = p1[1] - (p1[1] - u.y) * k; u.s *= k; u.kalibriert = true; st.uMode = null; unterSpeichern(); renderUnter(); $('u-info').textContent = 'Maßstab gesetzt. Mit „Lage setzen“ eine Planecke auf eine Wandecke legen.'; hintText(); draw2d(); };
   $('u-ok').onclick = ok; $('u-L').onkeydown = e => { if (e.key === 'Enter') ok(); }; setTab('datei'); setTimeout(() => $('u-L') && $('u-L').focus(), 0); }
+
+/* ---------- Pläne drucken: je Geschoss ein Blatt, Papiermaß in mm (1 Einheit = 1 mm Papier) ---------- */
+function planSVG(f, mst) { const g = f.g, N = new Map(g.knoten.map(n => [n.id, n])), k = 1 / mst; if (!g.knoten.length) return null;
+  const xs = g.knoten.map(n => n.x), ys = g.knoten.map(n => n.y), x0 = Math.min(...xs) - 16 * mst, y0 = Math.min(...ys) - 14 * mst, x1 = Math.max(...xs) + 10 * mst, y1 = Math.max(...ys) + 12 * mst; // Ränder in mm Papier (Maße, Maßstab, Nordpfeil)
+  const T = q => [((q[0] - x0) * k).toFixed(2), ((q[1] - y0) * k).toFixed(2)], P = q => q.map(c => T(c).join(',')).join(' '), W = (x1 - x0) * k, H = (y1 - y0) * k; let o = '';
+  const rooms = GM.roomsWithMeta(g, f.meta); rooms.forEach(r => { o += `<polygon points="${P(r.kontur)}" fill="#fff"/>`; });
+  g.waende.filter(w => !GM.isHilf(w)).forEach(w => { o += `<polygon points="${P(quad(N.get(w.a), N.get(w.b), w))}" fill="${w.ext ? '#222' : '#8a8a8a'}"/>`; });
+  GM.nodeCaps(g).forEach(c => { o += `<polygon points="${P(c.poly)}" fill="${c.ext ? '#222' : '#8a8a8a'}"/>`; });
+  g.oeffnungen.forEach(op => { const w = g.waende.find(x => x.id === op.wand); if (!w) return; const tuer = /tuer/.test(op.typ || ''), q = quad(N.get(w.a), N.get(w.b), { t: w.t + 20, ts: (w.ts == null ? w.t / 2 : w.ts) + 10 }, op.abstand, op.abstand + op.breite);
+    o += `<polygon points="${P(q)}" fill="#fff" stroke="#222" stroke-width=".18"/>`; if (!tuer) { const m1 = [(q[0][0] + q[3][0]) / 2, (q[0][1] + q[3][1]) / 2], m2 = [(q[1][0] + q[2][0]) / 2, (q[1][1] + q[2][1]) / 2]; o += `<line x1="${T(m1)[0]}" y1="${T(m1)[1]}" x2="${T(m2)[0]}" y2="${T(m2)[1]}" stroke="#222" stroke-width=".18"/>`; } });
+  const fs = Math.max(1.8, Math.min(3, 300 * k)); // Schrift in mm Papier
+  rooms.forEach(r => { const c = T(GM.centroid(r.kontur)).map(Number), xs2 = r.kontur.map(q => q[0]), bw = (Math.max(...xs2) - Math.min(...xs2)) * k, f2 = Math.min(fs, Math.max(1.4, (bw - 1) / (r.name.length * 0.56)));
+    o += `<text x="${c[0]}" y="${(c[1] - 0.3).toFixed(2)}" font-size="${f2.toFixed(2)}" font-weight="700" text-anchor="middle">${esc(r.name)}</text><text x="${c[0]}" y="${(c[1] + f2 * 1.1).toFixed(2)}" font-size="${(f2 * 0.85).toFixed(2)}" text-anchor="middle">${nf(r.flaeche_m2)} m²${r.we ? '  ' + esc(r.we) : ''}</text>`; });
+  const us = GM.umrisse(g).flat(); if (us.length) { const ax = us.map(q => q[0]), ay = us.map(q => q[1]), a0 = Math.min(...ax), a1 = Math.max(...ax), b0 = Math.min(...ay), b1 = Math.max(...ay), A = T([a0, b0]).map(Number), B = T([a1, b1]).map(Number), d = 6;
+    const t = (x, y, txt, rot) => `<text x="${x.toFixed(2)}" y="${y.toFixed(2)}" font-size="${(fs * 0.9).toFixed(2)}" text-anchor="middle"${rot ? ` transform="rotate(-90 ${x.toFixed(2)} ${y.toFixed(2)})"` : ''}>${txt}</text>`;
+    o += `<g stroke="#222" stroke-width=".15"><line x1="${A[0]}" y1="${A[1] - d}" x2="${B[0]}" y2="${A[1] - d}"/><line x1="${A[0]}" y1="${A[1] - d - 1.5}" x2="${A[0]}" y2="${A[1] - d + 1.5}"/><line x1="${B[0]}" y1="${A[1] - d - 1.5}" x2="${B[0]}" y2="${A[1] - d + 1.5}"/>
+      <line x1="${A[0] - d}" y1="${A[1]}" x2="${A[0] - d}" y2="${B[1]}"/><line x1="${A[0] - d - 1.5}" y1="${A[1]}" x2="${A[0] - d + 1.5}" y2="${A[1]}"/><line x1="${A[0] - d - 1.5}" y1="${B[1]}" x2="${A[0] - d + 1.5}" y2="${B[1]}"/></g>`
+      + t((A[0] + B[0]) / 2, A[1] - d - 1.2, nf((a1 - a0) / 1000) + ' m') + t(A[0] - d - 1.2, (A[1] + B[1]) / 2, nf((b1 - b0) / 1000) + ' m', true); }
+  // Maßstabsleiste 5 m und Nordpfeil
+  const sb = 5000 * k, nord = ((st.projects[st.pid] || {}).objekt || {}).nord || 0; o += `<g transform="translate(4 ${(H - 5).toFixed(2)})"><rect x="0" y="0" width="${(sb / 2).toFixed(2)}" height="1.2" fill="#222"/><rect x="${(sb / 2).toFixed(2)}" y="0" width="${(sb / 2).toFixed(2)}" height="1.2" fill="#fff" stroke="#222" stroke-width=".15"/><text x="0" y="4" font-size="2.2">0</text><text x="${sb.toFixed(2)}" y="4" font-size="2.2" text-anchor="end">5 m</text></g>`;
+  o += `<g transform="translate(${(sb + 14).toFixed(2)} ${(H - 4).toFixed(2)}) rotate(${nord})"><path d="M0 -6 L2.6 4 L0 2.4 L-2.6 4 Z" fill="#222"/><text x="0" y="-7.5" font-size="2.6" font-weight="700" text-anchor="middle">N</text></g>`;
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" width="${W.toFixed(1)}mm" height="${H.toFixed(1)}mm" viewBox="0 0 ${W.toFixed(2)} ${H.toFixed(2)}" font-family="Inter, Arial, sans-serif">${o}</svg>`, w: W, h: H }; }
+function planeDrucken() { const p = st.projects[st.pid] || {}, wahl = +$('dr-m').value, heute = new Date().toLocaleDateString('de-DE'), bl = [];
+  const passt = (f, m, A3) => { const r = planSVG(f, m); return r && r.w <= (A3 ? 400 : 277) && r.h <= (A3 ? 260 : 170) ? r : null; };
+  for (const f of st.floors) { if (!f.g.waende.some(w => !GM.isHilf(w))) continue; let m = wahl, a3 = false, r = null;
+    if (wahl) { r = planSVG(f, m); a3 = !(r.w <= 277 && r.h <= 170); } else for (const [mm, A3] of [[100, false], [100, true], [200, false], [200, true], [500, true]]) { r = passt(f, mm, A3); if (r) { m = mm; a3 = A3; break; } }
+    if (!r) continue; const A = GM.roomsWithMeta(f.g, f.meta).reduce((s2, x) => s2 + x.flaeche_m2, 0);
+    bl.push(`<section class="blatt${a3 ? ' a3' : ''}"><header><span><b>${esc(f.name)}</b> · ${esc(p.name || '')}</span><span>Maßstab 1:${m} · Raumflächen ${nf(A)} m²</span></header>${r.svg}<footer><span>${esc([(p.objekt || {}).strasse, [(p.objekt || {}).plz, (p.objekt || {}).ort].filter(Boolean).join(' ')].filter(Boolean).join(', '))}</span><span>Gebäudemodell · ${heute}</span></footer></section>`); }
+  if (!bl.length) { $('saveinfo').textContent = 'Kein Geschoss mit Wänden zum Drucken.'; return; }
+  $('druck').innerHTML = bl.join(''); setTimeout(() => window.print(), 50); }
 
 /* ---------- Auswahl: einzeln oder mehrere (Umschalt/Strg + Klick, Rahmen mit Umschalt + Ziehen) ---------- */
 function selItems() { const s = st.sel; return !s ? [] : s.kind === 'multi' ? s.items.slice() : [s]; }
@@ -899,6 +949,7 @@ $('u-deck').addEventListener('input', e => { if (!st.unter) return; st.unter.dec
 $('u-sicht').addEventListener('change', e => { if (!st.unter) return; st.unter.sicht = e.target.checked; unterSpeichern(); draw2d(); });
 $('u-mst').addEventListener('change', e => { const u = st.unter, M = num(e.target.value); if (!u || !u.ptMm || !(M > 0)) return; const k = u.ptMm * M / u.s; u.s *= k; u.kalibriert = true; unterSpeichern(); renderUnter(); draw2d(); });
 $('keys-auf').addEventListener('click', () => $('keys').showModal()); $('keys-zu').addEventListener('click', () => $('keys').close());
+$('dr-ok').addEventListener('click', planeDrucken);
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
 $('reimport').addEventListener('click', async () => { if (!(await confirmBox('Das Modell dieses Projekts wird aus den Räumen der Bestandsaufnahme neu erzeugt. Eigene Änderungen am Modell gehen verloren.'))) return; st.floors = fromBA(st.projects[st.pid]); st.undo = []; st.redo = []; st.sel = null; st.dirty = true; scheduleSave(); refresh(true); });
 document.addEventListener('keydown', e => {

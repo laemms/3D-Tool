@@ -121,6 +121,12 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Wandecken); PDF: Planmaßstab 1:n (Vorgabe 1:100, 1 pt = 25,4/72 mm). Deckkraft, Taste U blendet aus; Raumflächen werden
   durchscheinend (`--roomfill`). Bild als `<img>` unter dem SVG (nicht im SVG, sonst kostet jedes Neuzeichnen MB). Test: `test/unterlage_test.py`.
 
+- Pläne drucken (Datei-Tab): je Geschoss ein Blatt mit Raumnamen, Flächen, WE, Außenmaßen, Maßstabsleiste und Nordpfeil
+  (`objekt.nord`); Maßstab automatisch 1:100 A4 → 1:100 A3 → 1:200 A4/A3 → 1:500, oder fest 1:50/100/200. `@media print` mit
+  benannter Seite `a3`; im Druckdialog als PDF speichern. Test: `test/druck_test.py`.
+- Grundriss übernehmen (Räume-Tab): Wände, Öffnungen (als `eigen`) und Raumnamen eines anderen Geschosses (Regelgeschoss); WE
+  werden neu nummeriert, Rückgängig möglich. Test in `test/speicher_test.py`.
+
 ### Mehrfamilienhaus (bis 20 WE und mehr)
 
 - Wohneinheiten: Raumfeld `we` („WE 03“). `GM.wohneinheiten(floors, anzahl)` erkennt sie: allgemeine Räume (unbeheizt, Treppenhaus,
