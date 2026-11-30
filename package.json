@@ -1,2 +1,10 @@
-{ "name": "cl-gebaeudemodell", "private": true, "version": "0.0.1",
-  "scripts": { "test": "node test/core.test.js && node test/ifc.test.js && node test/testhaeuser.test.js", "build": "node build.js" } }
+{
+ "name": "cl-gebaeudemodell",
+ "private": true,
+ "version": "0.0.1",
+ "scripts": {
+  "test": "node test/core.test.js && node test/ifc.test.js && node test/testhaeuser.test.js && node test/randfaelle.test.js && node test/fuzz.test.js 300 1",
+  "build": "node build.js",
+  "test:ui": "python3 test/page_test.py && python3 test/local_test.py && python3 test/bedienung_test.py && python3 test/speicher_test.py && python3 test/unterlage_test.py && python3 test/druck_test.py && python3 test/ansicht_test.py && python3 test/perf_test.py && python3 test/perf_test.py BA_MFH20 && python3 test/monkey_test.py 200 1"
+ }
+}

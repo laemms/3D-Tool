@@ -155,6 +155,24 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   (Laden < 1,5 s, Neuzeichnen < 40 ms, Maus < 16 ms, Haus < 400 ms, IFC < 1,5 s), `test/speicher_test.py` (Aufteilen/Zusammensetzen).
   Gemessen 30.11.2026 (Chromium headless, Software-GL): Neuzeichnen 5–18 ms, Maus 5–7 ms, Haus 60–90 ms, IFC 60–80 ms (≈ 1 MB).
 
+### Tests (Stand 30.11.2026)
+
+- `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,
+  unvollständige Bestandsaufnahme, 144 Dachvarianten, Extremwerte) und Fuzz (`test/fuzz.test.js [schritte] [startwert]`: zufällige
+  Folgen aller `edit`-Operationen auf allen Testhäusern; Invarianten: gültiger Graph, Öffnungen im Wandkörper, ganzzahlige Breiten,
+  Räume/Prüfung/Flächenliste/Dach/IFC ohne Ausnahme und ohne NaN, IFC mit web-ifc lesbar; `FUZZ_IFC_DIR` schreibt die IFC mit).
+  Lauf 30.11.: Startwerte 1–60 mit 600–900 Schritten fehlerfrei.
+- `npm run test:ui` (Playwright): Seite, lokal, Bedienung, Speichern, Planunterlage, Drucken, Ansichten (hell/dunkel,
+  1440/1024/390 px, kein Überlauf), Leistung, Monkey (`test/monkey_test.py [aktionen] [startwert] [Beispiel|BA_MFH20]`:
+  zufällige Klicks, Tasten, Ziehen, Rechtsklick-Befehle, Felder und Knöpfe in allen Reitern; keine Seitenfehler, Modell gültig,
+  Rückgängig bis zum Anfang ergibt das Ausgangsmodell; Rückgängig-Speicher 200 Schritte).
+- `test/ifc_schema_test.py`: IFC2x3-Schema und WHERE-Regeln mit IfcOpenShell 0.9 (`pip install ifcopenshell`) für 29 Varianten
+  plus Geometrie (jeder Körper mit Ausdehnung). `tools/ifc_validieren.py datei.ifc …` für einzelne Dateien.
+- Dabei gefunden und behoben: Zwischenspeicher lieferte für das Dach die Eingaben statt des Ergebnisses (Dach-Info, Dachfenster);
+  Öffnungen konnten nach Ändern breiter als die Wand werden oder in die Nachbarwand ragen (jetzt nach jeder Änderung in den
+  Wandkörper gerückt, Breiten ganzzahlig); Flachdach-Platte ohne Profilrichtung (degeneriert); Halbraum-Ebenen ohne
+  Bezugsrichtung (IFC-Regel WR5); Räume ohne Stehhöhe unter einem Dach „ab Boden“ werden gemeldet.
+
 ## Betrieb
 
 - **Lokal (Standard bei Chris):** `gebaeudemodell.html` liegt neben `index.html` des Bestandsaufnahme-Tools im Ordner

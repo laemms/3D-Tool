@@ -66,6 +66,9 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(1800); saved = pg.evaluate('window.__saved'); last = saved[-1][1]
     kg = [g for g in last['geschosse'] if g['name'] == 'KG'][0]
     print('Gespeichert:', saved[-1][0], 'Version', last['version'], 'KG Räume', [(x['name'], x['flaeche_m2']) for x in kg['raeume']], 'Öffnungen', len(kg['oeffnungen']))
+    # Dach-Reiter: Traufe/First berechnet, Dachfenster-Liste mit Dachflächen (Zwischenspeicher liefert das Dachergebnis, nicht die Eingaben)
+    pg.click('#panel [data-tab="dach"]'); pg.wait_for_timeout(150); di = pg.inner_text('#d-info'); print('Dach:', di[:80]); assert re.search(r'Traufe \d+,\d+ m, First \d+,\d+ m', di), di
+    assert not pg.is_disabled('#df-add'), 'Dachfenster: keine Dachflächen'
     pg.click('#ifc'); pg.wait_for_timeout(500); print('IFC:', pg.inner_text('#saveinfo'), pg.evaluate('window.__files'))
     assert pg.evaluate('window.__files.length') == 4 and pg.evaluate('window.__files[3][2]').endswith('_Flaechen.csv') and pg.evaluate('window.__files[1][2]').endswith('_Gebaeudemodell.json') and pg.evaluate('window.__files[2][2]').endswith('_Raumtool_Nacharbeit.txt')
     pg.click('#v3d'); pg.wait_for_timeout(1000); pg.screenshot(path='/tmp/gm_3d.png')

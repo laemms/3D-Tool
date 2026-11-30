@@ -105,7 +105,7 @@
       const use = DA.ebenen.filter(e => pts.some(([x, y]) => e.a * x + e.b * y + e.c - e.dz < ztop - 5)); if (!use.length) return [body];
       const X = [u[0], u[1], 0], Y = [-u[1], u[0], 0], loc = v => [dot3(v, X), dot3(v, Y), v[2]]; let r = body;
       for (const e of use) { const [x, y] = pts[0], q = [x / 1000 - o[0], -y / 1000 - o[1], (e.a * x + e.b * y + e.c - e.dz - elev[fi]) / 1000], nn = nrm([-e.a, e.b, 1]);
-        const pl = E(`IFCPLANE(${E(`IFCAXIS2PLACEMENT3D(${P3(...loc(q))},${D3(...loc(nn))},$)`)})`);
+        const ln = loc(nn), rd = Math.abs(ln[2]) < 0.9 ? nrm([-ln[1], ln[0], 0]) : nrm([ln[2], 0, -ln[0]]), pl = E(`IFCPLANE(${E(`IFCAXIS2PLACEMENT3D(${P3(...loc(q))},${D3(...ln)},${D3(...rd)})`)})`); // Achse und Bezugsrichtung (WR5), Bezugsrichtung senkrecht zur Normalen
         r = E(`IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,${r},${E(`IFCHALFSPACESOLID(${pl},.F.)`)})`); }
       return [r, 'Clipping']; };
     fs.forEach((f, fi) => {
@@ -200,7 +200,7 @@
         const dEx = Math.max(20, DA.dicke - (opts.rtKonstruktion == null ? 150 : opts.rtKonstruktion));
         if (!prism) DA.flaechen.forEach((q0, k) => { const q = q0.map(toI), e = nrm(sub3(q[1], q[0])); let Z = nrm(crs(e, sub3(q[q.length - 1], q[0]))); if (Z[2] < 0) Z = Z.map(v => -v);
           // Profil immer von der Traufe zum First (lokal +Y = bergauf), Ursprung an der linken Traufecke: so liest Raumtool 3D beide Dachseiten gleich
-          const up = nrm(sub3([0, 0, 1], Z.map(v => v * Z[2]))), X = crs(up, Z), o = q.reduce((m, c) => { const d = sub3(c, q[0]); return Math.min(m, dot3(d, X)); }, 0), lo = q.reduce((m, c) => Math.min(m, c[2]), 1e9);
+          const up = Math.abs(Z[2]) > 0.9999 ? [0, 1, 0] : nrm(sub3([0, 0, 1], Z.map(v => v * Z[2]))), X = crs(up, Z), /* Flachdach: keine Bergauf-Richtung, Profil nach Plan-y */ o = q.reduce((m, c) => { const d = sub3(c, q[0]); return Math.min(m, dot3(d, X)); }, 0), lo = q.reduce((m, c) => Math.min(m, c[2]), 1e9);
           const O = q.filter(c => Math.abs(c[2] - lo) < 1e-6).reduce((b, c) => (dot3(sub3(c, q[0]), X) < dot3(sub3(b, q[0]), X) ? c : b));
           const [pl, sh, fr] = PLATE(lpS, [...q.slice(q.indexOf(O)), ...q.slice(0, q.indexOf(O))] /* Reihenfolge rotieren, nicht umsortieren: sonst Schleife im Profil */, X, Z, dEx / 1000, true), sl = E(`IFCSLAB(${G('df|' + f.id + '|' + k)},${oh},${S('Dachfläche ' + (k + 1))},$,$,${pl},${sh},$,.ROOF.)`); parts.push(sl);
           PS(sl, 'Pset_SlabCommon', [['IsExternal', 'IFCBOOLEAN', B(true)], ['PitchAngle', 'IFCPLANEANGLEMEASURE', R(Math.acos(Math.min(1, Z[2])))]], 'dfc|' + f.id + '|' + k);
@@ -312,6 +312,11 @@
       if (uf.length < 3 || uo.length < 3) return; const xs = uf.map(q => q[0]), ys = uf.map(q => q[1]), s = 200; let frei = 0;
       for (let x = Math.min(...xs) + s / 2; x < Math.max(...xs); x += s) for (let y = Math.min(...ys) + s / 2; y < Math.max(...ys); y += s) if (GM.inPoly([x, y], uf) && !GM.inPoly([x, y], uo)) frei += s * s;
       if (frei > 2e6) out.push({ lv: 'info', geschoss: f.id, gname: f.name, text: 'Rund ' + Math.round(frei / 1e6) + ' m² ohne ' + (o.name || 'Geschoss') + ' darüber: dort grenzt die Decke an Außenluft (Flachdach oder Terrasse in Raumtool anlegen)', sel: null }); });
+    // ausgebautes Dach: Räume ohne Stehhöhe unter der Dachfläche (z. B. Flachdach oder flaches Dach ohne Kniestock „ab Boden“)
+    if (doc.dach && doc.dach.bezug === 'boden') { const DAx = GM.dach(doc, doc.dach); if (DAx) { const ft = fs.find(f => f.id === DAx.geschoss), o = stp[DAx.geschoss] || { dx: 0, dy: 0 };
+      if (ft) for (const r of GM.roomsWithMeta(ft, ft.raeume || [])) { const k = r.kontur, xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 200; let mx = 0;
+        for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) if (GM.inPoly([x, y], k)) mx = Math.max(mx, GM.dachUnten(DAx, x + o.dx, y + o.dy) - (ft.niveau_mm || 0));
+        if (mx < 1500) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: '„' + r.name + '“ hat unter dem Dach höchstens ' + String(Math.max(0, Math.round(mx / 10)) / 100).replace('.', ',') + ' m Höhe: Kniestock, Neigung oder Dachbezug prüfen', sel: { kind: 'room', mitte: r.mitte } }); } } }
     // Wohneinheiten gegen die Anzahl laut Bestandsaufnahme
     const soll = doc.objekt && doc.objekt.we, alle = mit.map(f => ({ f, rs: GM.roomsWithMeta(f, f.raeume || []) })), weS = new Set(alle.flatMap(x => x.rs.map(r => r.we).filter(Boolean)));
     if (mit.length && (soll > 1 || weS.size)) { const f0 = mit[0];
@@ -325,9 +330,10 @@
   function einruecken(g) {
     const E = wallEnds(g), N = new Map(g.knoten.map(n => [n.id, n])); let ch = false;
     const os = (g.oeffnungen || []).map(o => { const w = o.wand && g.waende.find(x => x.id === o.wand); if (!w || GM.isHilf(w) || E.links.has(w.id)) return o; const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), e = E.get(w.id), x0 = -e.a, x1 = L + e.b;
-      const br = Math.min(o.breite, Math.max(200, x1 - x0 - 20)), ab = Math.round(Math.max(x0 + 10, Math.min(x1 - br - 10, o.abstand)));
+      if (x1 - x0 < 220 && !o.geloescht) { ch = true; return null; } // Wandstück zu kurz für eine Öffnung (z. B. nach dem Kürzen einer Wand)
+      const br = Math.round(Math.min(o.breite, Math.max(200, x1 - x0 - 20))), ab = Math.round(Math.max(x0 + 10, Math.min(x1 - br - 10, o.abstand)));
       if (br === o.breite && ab === o.abstand) return o; ch = true; return { ...o, breite: br, abstand: ab }; });
-    return ch ? { ...g, oeffnungen: os } : g;
+    return ch ? { ...g, oeffnungen: os.filter(Boolean) } : g;
   }
 
   /* Was nach dem IFC-Import in Raumtool 3D noch von Hand zu tun ist (Raumtool übernimmt diese Angaben nicht aus der IFC,

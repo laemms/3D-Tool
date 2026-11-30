@@ -75,7 +75,7 @@ button:disabled{opacity:.35;cursor:default}
 /* Zoom und Hinweis */
 .zoom{left:12px;bottom:12px;display:flex;gap:2px;padding:4px}
 .zoom button{display:grid;place-items:center;width:38px;height:38px;border:0;background:none;border-radius:9px;color:var(--mute)}.zoom button:hover{background:var(--paper);color:var(--ink)}
-.hint{position:fixed;z-index:2;bottom:20px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));font-size:12.5px;color:var(--mute);pointer-events:none;white-space:nowrap;max-width:calc(100vw - var(--pw) - 220px);overflow:hidden;text-overflow:ellipsis}
+.hint{position:fixed;z-index:2;bottom:20px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));font-size:12.5px;color:var(--mute);pointer-events:none;white-space:nowrap;max-width:calc(100vw - var(--pw) - 340px);overflow:hidden;text-overflow:ellipsis}
 .note{position:fixed;z-index:4;bottom:48px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));padding:10px 14px;font-size:14px;max-width:min(560px,calc(100vw - var(--pw) - 120px))}
 .note:empty{display:none}
 .note button{margin-left:8px}
@@ -164,6 +164,9 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   .note{left:8px;right:8px;transform:none;max-width:none}
   .opts{top:auto;left:8px;right:8px;bottom:calc(42vh + 70px);max-width:none;width:auto}
   .note{top:auto;bottom:calc(42vh + 70px)}
+}
+@media (max-width:1180px) and (min-width:601px){ /* schmale Desktop-Fenster: kurze Beschriftungen, Status nur als Punkt */
+  .lg{display:none}.sm{display:inline}.top .sync{font-size:0;gap:0}.top .sync::before{margin:0}.seg button{padding:0 10px}
 }
 @media (max-width:600px){
   .zoom{display:none!important}
@@ -345,8 +348,8 @@ const fl = () => st.floors.find(f => f.id === st.fid);
 function change(fn) {
   const f = fl(); if (!f) return; const before = JSON.stringify({ g: f.g, meta: f.meta });
   const g2 = fn(f.g); if (!g2 || g2 === f.g) return;
-  st.undo.push({ fid: f.id, s: before }); if (st.undo.length > 80) st.undo.shift(); st.redo = [];
-  f.g = g2; f.meta = GM.roomsWithMeta(f.g, f.meta).map(metaOf); st.dirty = true; scheduleSave(); refresh();
+  st.undo.push({ fid: f.id, s: before }); if (st.undo.length > 200) st.undo.shift(); st.redo = [];
+  f.g = GMIFC.einruecken(g2); f.meta = GM.roomsWithMeta(f.g, f.meta).map(metaOf); st.dirty = true; scheduleSave(); refresh(); // Öffnungen immer im Wandkörper halten
 }
 const metaVon = (f, r) => ({ ...metaOf(r), soll: (f.meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null }); // Raumdaten eines beliebigen Geschosses
 const metaOf = r => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, we: r.we || '', mitte: r.mitte, soll: (fl().meta.find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
@@ -356,7 +359,7 @@ function modelDoc() { return GM.modelDoc(st.projects[st.pid], st.floors, MODEL_V
 /* Zwischenspeicher für abgeleitete Daten (Modell, Dach, Prüfung): gilt bis zur nächsten Änderung (st.rev), damit Auswahl, Zoom und
    Mausbewegung im Mehrfamilienhaus nichts neu berechnen. Nur lesen: die Ergebnisse dürfen nicht verändert werden. */
 let memo = {};
-function cached(name, fn) { if (memo.rev !== st.rev || memo.pid !== st.pid || memo.floors !== st.floors || memo.dach !== st.dach) memo = { rev: st.rev, pid: st.pid, floors: st.floors, dach: st.dach }; if (!(name in memo)) memo[name] = fn(); return memo[name]; }
+function cached(name, fn) { const k = memo.key || {}; if (k.rev !== st.rev || k.pid !== st.pid || k.floors !== st.floors || k.dach !== st.dach) memo = { key: { rev: st.rev, pid: st.pid, floors: st.floors, dach: st.dach }, wert: {} }; if (!(name in memo.wert)) memo.wert[name] = fn(); return memo.wert[name]; }
 const docC = () => cached('doc', modelDoc), dachC = () => cached('dach', () => GM.dach(docC(), st.dach || {})), pruefC = () => cached('pruef', () => GMIFC.pruefen(docC()));
 /* IFC: in den Übergabeordner der Bestandsaufnahme schreiben (lokaler Dateiserver der Claude-App, wie dort).
    Ohne Dateiserver: als ZIP herunterladen, weil der Download-Dienst .ifc nicht annimmt. */

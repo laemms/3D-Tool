@@ -174,7 +174,7 @@
       let best = null; for (const w of g.waende) { if (isHilf(w)) continue; const a = [N.get(w.a).x, N.get(w.a).y], b = [N.get(w.b).x, N.get(w.b).y], pr = segProj(op.m, a, b); if (pr.t >= 0 && pr.t <= 1 && (!best || pr.d < best.d)) best = { w, d: pr.d, t: pr.t, L: len(sub(b, a)) }; }
       if (!best || best.d > 200) continue;
       // innerhalb der Wand halten (Abschnitte der Bestandsaufnahme können über einen Wandstoß hinausreichen)
-      const breite = Math.min(op.breite, Math.max(200, best.L - 20)), abstand = Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2)));
+      const breite = Math.round(Math.min(op.breite, Math.max(200, best.L - 20))), abstand = Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2)));
       if (g.oeffnungen.some(x => x.wand === best.w.id && Math.abs(x.abstand - abstand) < 50)) continue;
       g.oeffnungen.push({ id: 'o' + (g.oeffnungen.length + 1), wand: best.w.id, typ: op.typ, abstand, breite, brh: op.brh, hoehe: op.hoehe, quelle: op.quelle });
     }
@@ -198,7 +198,7 @@
     for (const { o, m, dir } of pts) {
       let best = null; for (const w of g.waende) { if (isHilf(w)) continue; const [a, b] = wallEnds(g, w, N), pr = segProj(m, a, b), d = sub(b, a), L = len(d) || 1; if (pr.t >= 0 && pr.t <= 1 && Math.abs(dot([d[0] / L, d[1] / L], dir)) > 0.95 && (!best || pr.d < best.d)) best = { w, d: pr.d, t: pr.t, L }; }
       if (!best || best.d > 200) continue;
-      const breite = Math.min(o.breite, best.L - 20); if (breite < 200) continue;
+      const breite = Math.round(Math.min(o.breite, best.L - 20)); if (breite < 200) continue;
       g.oeffnungen.push({ ...o, wand: best.w.id, breite, abstand: Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2))) });
     }
     return g;
@@ -210,7 +210,7 @@
     moveNode: (g, id, x, y) => { const h = clone(g), pts = openingPoints(g), n = h.knoten.find(k => k.id === id); if (!n) return g; n.x = Math.round(x); n.y = Math.round(y); return rebuild(h, toSegs(h), pts); },
     setWall: (g, id, patch) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (!w) return g; const t0 = w.t, side = (w.ts == null ? t0 / 2 : w.ts) / (t0 || 1); Object.assign(w, patch); if (patch.t != null && patch.ts == null) w.ts = Math.round(patch.t * side * 2) / 2; return h; },
     flipWall: (g, id) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (w) w.ts = w.t - (w.ts == null ? w.t / 2 : w.ts); return h; },
-    addOpening: (g, wallId, center, props) => { const h = clone(g), w = h.waende.find(x => x.id === wallId); if (!w) return g; const [a, b] = wallEnds(h, w), L = len(sub(b, a)), breite = Math.min(props.breite, L - 20); if (breite < 200) return g; const id = 'o' + (1 + Math.max(0, ...h.oeffnungen.map(o => +String(o.id).slice(1) || 0))); h.oeffnungen.push({ id, eigen: true, wand: wallId, typ: props.typ, breite, hoehe: props.hoehe, brh: props.brh, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, center - breite / 2))) }); return h; },
+    addOpening: (g, wallId, center, props) => { const h = clone(g), w = h.waende.find(x => x.id === wallId); if (!w) return g; const [a, b] = wallEnds(h, w), L = len(sub(b, a)), breite = Math.round(Math.min(props.breite, L - 20)); if (breite < 200) return g; const id = 'o' + (1 + Math.max(0, ...h.oeffnungen.map(o => +String(o.id).slice(1) || 0))); h.oeffnungen.push({ id, eigen: true, wand: wallId, typ: props.typ, breite, hoehe: props.hoehe, brh: props.brh, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, center - breite / 2))) }); return h; },
     // Wand an der Stelle s (mm ab Wandanfang) teilen: neuer Knoten, beide Teile behalten Dicke, Seite und Öffnungen
     splitWall: (g, id, s) => { const w = g.waende.find(x => x.id === id); if (!w) return g; const [a, b] = wallEnds(g, w), L = len(sub(b, a)); if (s < 60 || s > L - 60) return g;
       const p = [Math.round(a[0] + (b[0] - a[0]) * s / L), Math.round(a[1] + (b[1] - a[1]) * s / L)];
@@ -240,7 +240,9 @@
       rest = rest.filter(x => x.t >= 20 || (echt.has(key(x.a)) && echt.has(key(x.b)))); // verwaiste Hilfskanten mit entfernen
       return rebuild(h, rest, openingPoints({ ...h, oeffnungen: h.oeffnungen.filter(o => !W.has(o.wand)) })); },
     // Öffnungen aus der Bestandsaufnahme (quelle) bleiben dort führend; eine Änderung im Editor ersetzt sie dauerhaft, Löschen blendet sie aus
-    setOpening: (g, id, patch) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); if (o) { Object.assign(o, patch); if (o.quelle) { o.ersetzt = o.quelle; delete o.quelle; } } return h; },
+    setOpening: (g, id, patch) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); if (o) { Object.assign(o, patch); if (o.quelle) { o.ersetzt = o.quelle; delete o.quelle; }
+      const w = h.waende.find(x => x.id === o.wand); if (w) { const [a, b] = wallEnds(h, w), L = len(sub(b, a)); o.breite = Math.round(Math.max(200, Math.min(o.breite || 0, L - 20))); o.abstand = Math.round(Math.max(10, Math.min(L - o.breite - 10, o.abstand || 0))); } // in der Wand halten
+      o.hoehe = Math.max(100, o.hoehe || 0); o.brh = Math.max(0, o.brh || 0); } return h; },
     deleteOpening: (g, id) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); h.oeffnungen = h.oeffnungen.filter(x => x.id !== id); if (o && (o.quelle || o.ersetzt)) h.oeffnungen.push({ id: o.id, ersetzt: o.quelle || o.ersetzt, geloescht: true, wand: null }); return h; }
   };
   // Räume mit Namen: neue Flächen erben Name und Nutzung des alten Raums, dessen Mittelpunkt in ihnen liegt
