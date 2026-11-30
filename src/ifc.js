@@ -274,8 +274,12 @@
       const schraeg = (w1, w2) => { const k = [w1.a, w1.b].find(x => x === w2.a || x === w2.b); if (!k) return false; const d = w => { const p = N.get(w.a === k ? w.a : w.b), q = N.get(w.a === k ? w.b : w.a), L = Math.hypot(q.x - p.x, q.y - p.y); return [(q.x - p.x) / L, (q.y - p.y) / L]; };
         const c = Math.abs(d(w1)[0] * d(w2)[0] + d(w1)[1] * d(w2)[1]); return c > 0.05 && c < 0.995 && g.waende.filter(w => !GM.isHilf(w) && (w.a === k || w.b === k)).length === 2; };
       const W = new Map(g.waende.map(w => [w.id, w]));
+      // zwei nicht verbundene Außenwände, deren Enden dicht beieinander liegen (Räume über Eck, Abstand kleiner als die Wanddicke)
+      const eckeDicht = (w1, w2) => { if (!w1.ext || !w2.ext || [w1.a, w1.b].some(x => x === w2.a || x === w2.b)) return false; const T = 1.5 * Math.max(w1.t, w2.t);
+        return [w1.a, w1.b].some(x => [w2.a, w2.b].some(y => { const p = N.get(x), q = N.get(y); return Math.hypot(p.x - q.x, p.y - q.y) < T; })); };
       for (let i = 0; i < ids.length; i++) for (let k = i + 1; k < ids.length; k++) { const A = clip(body[ids[i]], body[ids[k]]); if (A <= 20000) continue;
         if (schraeg(W.get(ids[i]), W.get(ids[k])) && A < 0.5 * Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Schräge Ecke: Wandenden überlappen ' + (A / 1e6).toFixed(2).replace('.', ',') + ' m² (rechtwinklige Wandenden, für Raumtool unkritisch)', { kind: 'wall', id: ids[i] });
+        else if (eckeDicht(W.get(ids[i]), W.get(ids[k])) && A < Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Außenwände zweier Räume überlappen an einer Ecke (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²): die Räume liegen dort dichter als die Wanddicke, Aufmaß prüfen', { kind: 'wall', id: ids[i] });
         else add('warn', 'Wände überschneiden sich (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²)', { kind: 'wall', id: ids[i] }); }
       // Öffnungen außerhalb der Wand oder übereinander
       const byW = {};
@@ -343,6 +347,37 @@
     const pr = pruefen(doc).filter(x => x.lv === 'warn' || /ohne .* darüber/.test(x.text)); if (pr.length) out.push({ titel: 'Aus der Prüfung', punkte: pr.map(x => (x.gname ? x.gname + ': ' : '') + x.text) });
     return out; }
   function nacharbeitText(doc, opts = {}) { return ['Nacharbeit in Raumtool 3D – ' + (opts.titel || doc.projektName || doc.name || doc.id || 'Projekt'), ''].concat(...nacharbeit(doc, opts).map(a => [a.titel, ...a.punkte.map(p => '  – ' + p), ''])).join('\r\n'); }
-  const api = { einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
+  /* Flächenliste je Raum (Innenmaße): Fläche, lichte Höhe, Volumen (unter dem Dach über der Dachunterseite begrenzt),
+     Außenwand und Fenster/Türen nach Himmelsrichtung (8 Richtungen, Bezug Nord aus der Bestandsaufnahme). Außenwand brutto =
+     Länge der Raumseite an einer Außenwand × lichte Höhe; netto = brutto − Öffnungen. Zum Gegenprüfen mit Raumtool/H73. */
+  const RICHT = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+  function flaechenListe(doc, opts = {}) {
+    const nord = opts.nord || 0, out = [], DA = doc.dach ? GM.dach(doc, doc.dach) : null, fs = doc.geschosse || [];
+    const stp = GM.stapeln(fs.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
+    const richtung = (nx, ny) => { const az = ((Math.atan2(nx, -ny) * 180 / Math.PI + nord) % 360 + 360) % 360; return RICHT[Math.round(az / 45) % 8]; }; // Plan: y nach unten, Norden oben
+    for (const f of fs) { const g = f, N = new Map(g.knoten.map(n => [n.id, n])), rs = GM.roomsWithMeta(g, f.raeume || []), lh = f.lichteHoehe_mm || 2500, o = stp[f.id] || { dx: 0, dy: 0 };
+      const ws = g.waende.filter(w => !GM.isHilf(w)).map(w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, L, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; });
+      for (const r of rs) { const k = r.kontur, c = GM.centroid(k), aw = {}, fe = {}; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
+        const m2 = r.meta_hoehe || null, h = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId && x.hoehe_mm) ? (f.raeume.find(x => x.bestandsaufnahmeId === r.bestandsaufnahmeId).hoehe_mm) : lh;
+        for (let i = 0; i < k.length; i++) { const p = k[i], q = k[(i + 1) % k.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 50) continue; const d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
+          let n = [-d[1], d[0]]; if (GM.inPoly([m[0] + n[0] * 60, m[1] + n[1] * 60], k)) n = [-n[0], -n[1]]; // Normale nach außen
+          const hit = ws.find(x => Math.abs(x.u[0] * d[1] - x.u[1] * d[0]) < 0.02 && (() => { const pr = GM.segProj(m, [x.a.x, x.a.y], [x.b.x, x.b.y]); return pr.t > -0.01 && pr.t < 1.01 && pr.d <= x.w.t + 30; })());
+          if (!hit || !hit.w.ext) continue; const R = richtung(n[0], n[1]); aw[R] += L * h / 1e6;
+          for (const op of g.oeffnungen.filter(x => x.wand === hit.w.id)) { const cc = op.abstand + op.breite / 2, pm = [hit.a.x + hit.u[0] * cc, hit.a.y + hit.u[1] * cc], pr = GM.segProj(pm, p, q);
+            if (pr.t >= 0 && pr.t <= 1 && pr.d <= hit.w.t + 60) fe[R] += op.breite * op.hoehe / 1e6; } }
+        // Volumen: Raster 100 mm, Höhe bis Decke bzw. Dachunterseite
+        const xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 100; let hs = 0, nP = 0; const unter = DA && DA.geschoss === f.id;
+        if (unter) for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) { if (!GM.inPoly([x, y], k)) continue;
+          hs += Math.max(0, Math.min(h, GM.dachUnten(DA, x + o.dx, y + o.dy) - (f.niveau_mm || 0))); nP++; }
+        const A = r.flaeche_m2, Vr = A * (nP ? hs / nP : h) / 1000; // genaue Fläche × mittlere Höhe
+        out.push({ geschoss: f.name, raum: r.name, we: r.we || '', nutzung: r.nutzung || '', beheizt: r.beheizt === 'nein' ? 'nein' : 'ja', temp: r.temp, flaeche_m2: A, hoehe_m: h / 1000, volumen_m3: Vr,
+          aussenwand: Object.fromEntries(RICHT.map(x => [x, Math.max(0, aw[x] - fe[x])])), oeffnungen: fe }); } }
+    return out; }
+  function flaechenCSV(doc, opts = {}) { const z = v => v == null || v === '' ? '' : typeof v === 'number' ? v.toFixed(2).replace('.', ',') : '"' + String(v).replace(/"/g, '""') + '"';
+    const rows = flaechenListe(doc, opts), kopf = ['Geschoss', 'Raum', 'WE', 'Nutzung', 'beheizt', 'Soll °C', 'Fläche m²', 'lichte Höhe m', 'Volumen m³', ...RICHT.map(x => 'AW netto ' + x + ' m²'), ...RICHT.map(x => 'Fenster/Türen ' + x + ' m²')];
+    const sum = k => rows.reduce((s, r) => s + r[k], 0);
+    return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x])].map(z).join(';')),
+      ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0))].map(z).join(';')].join('\r\n') + '\r\n'; }
+  const api = { flaechenListe, flaechenCSV, einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMIFC = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

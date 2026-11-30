@@ -245,7 +245,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
     <button id="df-add">Dachfenster hinzufügen</button>
   </section>
   <section class="pane" data-pane="datei" hidden><h2>Datei</h2>
-    <p class="lead">Änderungen werden automatisch auf diesem Gerät gespeichert. Der Export legt die IFC-Datei für Raumtool 3D und die Prüfdaten nebeneinander ab.</p>
+    <p class="lead">Änderungen werden automatisch auf diesem Gerät gespeichert. Der Export legt die IFC-Datei für Raumtool 3D, die Nacharbeit-Liste, die Flächenliste je Raum (CSV für Excel) und die Prüfdaten nebeneinander ab.</p>
     <div class="bar"><button class="pri" id="save">Jetzt speichern</button><button id="reimport" title="Modell aus den Räumen der Bestandsaufnahme neu erzeugen">Aus Bestandsaufnahme neu erzeugen</button></div>
     <h3 class="sub">Planunterlage</h3>
     <p class="small">Bestandsplan als Bild oder PDF unter den Grundriss legen, den Maßstab an einer bekannten Strecke setzen und nachzeichnen. Die Unterlage gilt für das aktuelle Geschoss und bleibt auf diesem Gerät.</p>
@@ -397,10 +397,11 @@ async function exportIfc() {
   const ref = nm('bezug')[0], sum = ref ? ' ' + [nm('gleich').length ? nm('gleich').join(', ') + ' auf ' + ref + ' gestellt.' : '', nm('abw').length ? nm('abw').join(', ') + ': andere Außenmaße, Lage wie gezeichnet.' : ''].filter(Boolean).join(' ') : '';
   // Prüfdaten neben der IFC: Bestandsaufnahme-Projekt und Exportdokument, damit die IFC ohne neuen Export nachgebaut und geprüft werden kann
   const nname = base + '_Raumtool_Nacharbeit.txt', ntxt = (() => { try { return GMIFC.nacharbeitText(modelDoc(), { nord: (p.objekt || {}).nord, titel: p.name }); } catch (e) { return ''; } })();
+  const fname = base + '_Flaechen.csv', ftxt = (() => { try { return GMIFC.flaechenCSV(doc0, { nord: (p.objekt || {}).nord || 0 }); } catch (e) { return ''; } })();
   const jname = base + '_Gebaeudemodell.json', jtxt = JSON.stringify({ format: 'gebaeudemodell-pruefdaten/1', stand: '__BUILD__', erzeugt: new Date().toISOString(), projekt: p, modell: doc0, gespeichert: st.models[p.id] || null });
   let txt; try { txt = GMIFC.exportIFC(doc0, { bearbeiter: F.bearbeiter || '', organisation: F.marke || 'cL-energiePlan', nord: (p.objekt || {}).nord || 0 }); } catch (e) { info.textContent = 'IFC konnte nicht erzeugt werden: ' + e.message; return; }
   $('ifc').disabled = true; info.textContent = 'IFC wird übergeben …'; let why = '';
-  if (st.local) { try { info.textContent = await saveLocalFile(name, txt, [{ name: jname, txt: jtxt }, ntxt && { name: nname, txt: ntxt }].filter(Boolean)) + sum; } catch (e) { info.textContent = e && e.name === 'AbortError' ? 'Abgebrochen.' : 'IFC konnte nicht gespeichert werden: ' + ((e && e.message) || e); } $('ifc').disabled = false; return; }
+  if (st.local) { try { info.textContent = await saveLocalFile(name, txt, [{ name: jname, txt: jtxt }, ntxt && { name: nname, txt: ntxt }, ftxt && { name: fname, txt: ftxt }].filter(Boolean)) + sum; } catch (e) { info.textContent = e && e.name === 'AbortError' ? 'Abgebrochen.' : 'IFC konnte nicht gespeichert werden: ' + ((e && e.message) || e); } $('ifc').disabled = false; return; }
   try {
     const mcp = window.claude && window.claude.use ? await window.claude.use('mcp') : null; if (!mcp) throw { code: 'server_not_connected' };
     let dir = (F.scOrdner || '').trim();
@@ -409,7 +410,8 @@ async function exportIfc() {
     const path = pjoin(dir, name); await mcp.callTool('host:filesystem', 'write_file', { path, content: txt }, { cache: false });
     try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, jname), content: jtxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
     if (ntxt) try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, nname), content: ntxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
-    info.textContent = 'IFC liegt im Übergabeordner: ' + path + sum + (ntxt ? ' Nacharbeit für Raumtool: ' + nname + '.' : ''); $('ifc').disabled = false; return;
+    if (ftxt) try { await mcp.callTool('host:filesystem', 'write_file', { path: pjoin(dir, fname), content: ftxt }, { cache: false }); } catch (e) { /* Zusatzdatei ist optional */ }
+    info.textContent = 'IFC liegt im Übergabeordner: ' + path + sum + (ntxt ? ' Nacharbeit für Raumtool: ' + nname + '.' : '') + (ftxt ? ' Flächenliste: ' + fname + '.' : ''); $('ifc').disabled = false; return;
   } catch (e) { why = e && e.code ? fsMsg(e) : (e && e.message) || String(e); }
   try { const dl = await window.claude.use('downloads'); if (!dl) throw new Error('Download nicht verfügbar'); await dl.save({ filename: base + '_Gebaeudemodell_IFC.zip', data: zipOne(name, txt) });
     info.textContent = why + ' Die IFC wurde stattdessen als ZIP angeboten (' + base + '_Gebaeudemodell_IFC.zip). Vor dem Import in Raumtool 3D entpacken.'; }

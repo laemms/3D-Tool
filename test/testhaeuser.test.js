@@ -41,6 +41,20 @@ assert.ok(GMIFC.pruefen(haeuser.Testhaus_C_Staffel()).some(x => /ohne OG darübe
   const lab = GM.wohneinheiten(fl, 20), by = {}; lab.forEach((l, i) => GM.roomsWithMeta(fl[i].g, fl[i].meta).forEach((r, k) => { if (l[k]) (by[l[k]] ||= []).push(r.name); }));
   assert.strictEqual(Object.keys(by).length, 20, 'BA-MFH: 20 WE'); Object.values(by).forEach(ns => assert.deepStrictEqual(ns.sort(), ['Bad', 'Flur', 'Kind', 'Schlafen', 'Wohnen']));
   assert.ok(ms < 1500, 'BA-MFH Übernahme ' + ms + ' ms'); console.log('ok  Mehrfamilienhaus aus der Bestandsaufnahme (' + ms + ' ms)'); }
+// Prüfung: Außenwände über Eck dicht beieinander → Hinweis; echte Überschneidung paralleler Wände bleibt Warnung
+{ const bsp = require('../fixtures/beispiel.json'), fl = GM.floorsFromBA(bsp); fl.forEach(f => { f.g = GMIFC.einruecken(f.g); }); const pr = GMIFC.pruefen(GM.modelDoc(bsp, fl, 4, GM.dachStandard(bsp)));
+  assert.ok(!pr.some(x => x.lv === 'warn') && pr.filter(x => /über Eck|an einer Ecke/.test(x.text)).length === 3, 'Beispiel: Ecken als Hinweis');
+  let g = { knoten: [], waende: [], oeffnungen: [] }; const AW = { t: 365, ts: 0, ext: true }; [[[0, 0], [6000, 0]], [[6000, 0], [6000, 4000]], [[6000, 4000], [0, 4000]], [[0, 4000], [0, 0]], [[1000, 150], [4000, 150]]].forEach(([a, b]) => { g = GM.edit.addWall(g, a, b, AW); });
+  assert.ok(GMIFC.pruefen({ geschosse: [{ id: 'eg', name: 'EG', ...g, raeume: [] }] }).some(x => x.lv === 'warn' && /überschneiden/.test(x.text)), 'parallele Überschneidung bleibt Warnung');
+  console.log('ok  Prüfung: Ecken und Überschneidungen'); }
+// Flächenliste: Volumen wie in Raumtool 3D gemessen (< 0,6 %), Außenwand und Fenster nach Himmelsrichtung, CSV für Excel
+for (const [name, soll] of Object.entries(raumtool)) { const l = GMIFC.flaechenListe(haeuser[name](), { nord: 0 });
+  for (const [k, v] of Object.entries(soll)) { const r = l.find(x => x.geschoss + ' ' + x.raum === k); assert.ok(Math.abs(r.volumen_m3 - v) / v < 0.006, 'Flächenliste ' + k + ': ' + r.volumen_m3.toFixed(2) + ' statt ' + v); } }
+{ const d = haeuser.Testhaus_A_Mehrgeschoss(), l = GMIFC.flaechenListe(d, { nord: 0 }), w = l.find(x => x.geschoss === 'EG' && x.raum === 'Wohnen');
+  assert.ok(Math.abs(w.oeffnungen.N - 1.95) < 0.01 && Math.abs(w.oeffnungen.S - 4.2) < 0.01 && w.aussenwand.W > 19.9 && !w.aussenwand.O, 'Wohnen: Fenster N/S, Außenwand W');
+  const l90 = GMIFC.flaechenListe(d, { nord: 90 }), w90 = l90.find(x => x.geschoss === 'EG' && x.raum === 'Wohnen'); assert.ok(Math.abs(w90.oeffnungen.O - 1.95) < 0.01, 'Nord gedreht: Fenster nach Osten');
+  const csv = GMIFC.flaechenCSV(d, {}); assert.ok(csv.startsWith('\ufeff"Geschoss";') && /"EG";"Wohnen";.*;39,54;2,50;98,8\d;/.test(csv) && /"Summe"/.test(csv), 'CSV');
+  console.log('ok  Flächenliste je Raum'); }
 // Leistung (Node): großes MFH in Millisekunden, Grenzwerte großzügig für langsame Rechner
 { const t = f => { const a = Date.now(); f(); return Date.now() - a; }, d = haeuser.Testhaus_E_MFH24_lang();
   const ms = { pruefen: t(() => GMIFC.pruefen(d)), ifc: t(() => GMIFC.exportIFC(d)), dach: t(() => GM.dach(d, d.dach)) };

@@ -127,6 +127,14 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Grundriss übernehmen (Räume-Tab): Wände, Öffnungen (als `eigen`) und Raumnamen eines anderen Geschosses (Regelgeschoss); WE
   werden neu nummeriert, Rückgängig möglich. Test in `test/speicher_test.py`.
 
+- Flächenliste je Raum (`GMIFC.flaechenListe/flaechenCSV`, beim Export `<Projekt>_Flaechen.csv`, Excel: `;`, Dezimalkomma, BOM):
+  Fläche, lichte Höhe (Raumhöhe aus der Bestandsaufnahme, sonst Geschoss), Volumen = genaue Fläche × mittlere Höhe (unter dem
+  Dach 100-mm-Raster bis Dachunterseite; trifft die Raumtool-Volumen der Testhäuser auf < 0,1 %), Außenwand netto und
+  Fenster/Türen nach 8 Himmelsrichtungen (Innenmaße: Länge der Raumseite an einer Außenwand × lichte Höhe). Grundlage für die
+  spätere eigene Heizlast und zum Gegenprüfen mit H73.
+- Prüfung: zwei nicht verbundene Außenwände, die sich über Eck um weniger als t² überlappen (Räume dichter als die Wanddicke),
+  sind ein Hinweis statt einer Warnung (Beispielhaus 1978: Bad/Wohnen).
+
 ### Mehrfamilienhaus (bis 20 WE und mehr)
 
 - Wohneinheiten: Raumfeld `we` („WE 03“). `GM.wohneinheiten(floors, anzahl)` erkennt sie: allgemeine Räume (unbeheizt, Treppenhaus,
