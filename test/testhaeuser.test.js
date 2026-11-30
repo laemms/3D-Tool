@@ -34,6 +34,13 @@ assert.ok(GMIFC.pruefen(haeuser.Testhaus_C_Staffel()).some(x => /ohne OG darübe
   const a = haeuser.Testhaus_A_Mehrgeschoss(), la = GM.wohneinheiten(a.geschosse.map(f => ({ id: f.id, g: f, meta: f.raeume })), 1);
   assert.deepStrictEqual(la.map(l => l.join(',')), [',', 'WE 01,WE 01,WE 01', 'WE 01,WE 01'], 'EFH: alle Wohnräume in WE 01, Keller allgemein');
   console.log('ok  Mehrfamilienhaus: Wohneinheiten'); }
+// Mehrfamilienhaus aus der Bestandsaufnahme (Räume mit Innenmaßen): Übernahme ohne Warnungen, Flächen wie erfasst, 20 WE
+{ const { baMfh } = require('../tools/ba_mfh.js'), p = baMfh(1, 4), t0 = Date.now(), fl = GM.floorsFromBA(p), ms = Date.now() - t0;
+  assert.deepStrictEqual(fl.map(f => GM.roomsWithMeta(f.g, f.meta).length), [5, 21, 21, 21, 21, 21], 'BA-MFH: Räume');
+  const doc = GM.modelDoc(p, fl, 4, GM.dachStandard(p)); assert.deepStrictEqual(GMIFC.pruefen(doc).filter(x => x.lv === 'warn' && !/Wohneinheiten/.test(x.text)).map(x => x.text), [], 'BA-MFH: keine Warnungen (Flächen wie erfasst)');
+  const lab = GM.wohneinheiten(fl, 20), by = {}; lab.forEach((l, i) => GM.roomsWithMeta(fl[i].g, fl[i].meta).forEach((r, k) => { if (l[k]) (by[l[k]] ||= []).push(r.name); }));
+  assert.strictEqual(Object.keys(by).length, 20, 'BA-MFH: 20 WE'); Object.values(by).forEach(ns => assert.deepStrictEqual(ns.sort(), ['Bad', 'Flur', 'Kind', 'Schlafen', 'Wohnen']));
+  assert.ok(ms < 1500, 'BA-MFH Übernahme ' + ms + ' ms'); console.log('ok  Mehrfamilienhaus aus der Bestandsaufnahme (' + ms + ' ms)'); }
 // Leistung (Node): großes MFH in Millisekunden, Grenzwerte großzügig für langsame Rechner
 { const t = f => { const a = Date.now(); f(); return Date.now() - a; }, d = haeuser.Testhaus_E_MFH24_lang();
   const ms = { pruefen: t(() => GMIFC.pruefen(d)), ifc: t(() => GMIFC.exportIFC(d)), dach: t(() => GM.dach(d, d.dach)) };

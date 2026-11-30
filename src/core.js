@@ -562,10 +562,11 @@
     return z.length ? Math.max(...z) : Infinity; }
   /* ---- Wohneinheiten (Mehrfamilienhaus) ----
      Allgemeine Räume (unbeheizt, Treppenhaus, Keller, Technik …) gehören zu keiner Wohnung. Die übrigen Räume eines Geschosses hängen
-     zusammen, wenn eine Innentür oder eine Raumtrennung ohne Wand zwischen ihnen liegt (jede Wandkante grenzt an höchstens zwei Räume).
+     zusammen, wenn eine Innentür, eine leichte Trennwand (bis 15 cm) oder eine Raumtrennung ohne Wand zwischen ihnen liegt (jede Wandkante grenzt an höchstens zwei Räume).
      Wohnungstüren und Außentüren trennen. Zusammenhängende Gruppen mit Wohnraum oder ab 20 m² werden zu WE 01, WE 02 … (Geschosse von unten,
      im Geschoss von links nach rechts, dann von oben nach unten). Bei einer Wohneinheit laut Bestandsaufnahme: alle Wohnräume in WE 01. */
   const ALLG = /treppen|keller|technik|heiz(ungs)?raum|hausflur|hauseingang|waschk|trocken|garage|aufzug|müll|fahrrad|kinderwagen|hausanschluss|lager|dachboden|spitzboden/i;
+  const LEICHT = 150; // mm: leichte Trennwand innerhalb einer Wohnung (Wohnungstrennwände sind dicker, ≥ 17,5 cm)
   const istAllgemein = r => r.beheizt === 'nein' || ALLG.test((r.name || '') + ' ' + (r.nutzung || ''));
   function wohneinheiten(floors, anzahl) { // floors: [{ id, g, meta }] von unten nach oben; Ergebnis je Geschoss: WE-Bezeichnung je Raum (Reihenfolge wie roomsWithMeta)
     const out = [], gruppen = [];
@@ -574,7 +575,7 @@
       const par = rs.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i])), uni = (a, b) => { par[find(a)] = find(b); };
       const anWand = new Map(); rs.forEach((r, i) => r.waende.forEach(w => { if (!anWand.has(w)) anWand.set(w, []); anWand.get(w).push(i); }));
       const tueren = new Set((f.g.oeffnungen || []).filter(o => o.typ === 'innentuer').map(o => o.wand));
-      for (const w of f.g.waende) { const ii = anWand.get(w.id); if (!ii || ii.length !== 2 || istAllgemein(rs[ii[0]]) || istAllgemein(rs[ii[1]])) continue; if (isHilf(w) || tueren.has(w.id)) uni(ii[0], ii[1]); }
+      for (const w of f.g.waende) { const ii = anWand.get(w.id); if (!ii || ii.length !== 2 || istAllgemein(rs[ii[0]]) || istAllgemein(rs[ii[1]])) continue; if (isHilf(w) || tueren.has(w.id) || w.t <= LEICHT) uni(ii[0], ii[1]); }
       const comp = new Map(); rs.forEach((r, i) => { if (istAllgemein(r)) return; const k = find(i); if (!comp.has(k)) comp.set(k, []); comp.get(k).push(i); });
       for (const idx of comp.values()) { const A = idx.reduce((s, i) => s + rs[i].flaeche_m2, 0), wohn = idx.some(i => /wohn|schlaf|kind|küche|kueche|essen|zimmer/i.test(rs[i].name + ' ' + rs[i].nutzung));
         if (!wohn && A < 20) continue; const c = idx.reduce((s, i) => [s[0] + rs[i].mitte[0] * rs[i].flaeche_m2, s[1] + rs[i].mitte[1] * rs[i].flaeche_m2], [0, 0]).map(v => v / A); gruppen.push({ fi, idx, c }); } });

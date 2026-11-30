@@ -8,7 +8,7 @@ mock = r"""
 window.__saved=[]; const FX=%s;
 window.claude={use:async n=>{ if(n==='mcp') return {callTool:async()=>({content:[{type:'text',text:'Allowed directories:\nC:\\x'}]})};
   if(n!=='db') return null; return {
-  collection:c=>({get:async()=>({docs:c==='projekte'?[{data:()=>FX.projekt}]:c==='modell'?[{data:()=>FX.modell}]:[]})}),
+  collection:c=>({get:async()=>({docs:c==='projekte'?[{data:()=>FX.projekt}]:c==='modell'&&FX.modell?[{data:()=>FX.modell}]:[]})}),
   doc:p=>({set:async d=>{window.__saved.push([p,JSON.stringify(d).length]);}, get:async()=>({exists:false})})
 };}};
 """ % json.dumps(fx)

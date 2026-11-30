@@ -342,7 +342,7 @@
       if (dp.length) out.push({ titel: 'Dach', punkte: dp }); }
     const pr = pruefen(doc).filter(x => x.lv === 'warn' || /ohne .* darüber/.test(x.text)); if (pr.length) out.push({ titel: 'Aus der Prüfung', punkte: pr.map(x => (x.gname ? x.gname + ': ' : '') + x.text) });
     return out; }
-  function nacharbeitText(doc, opts = {}) { return ['Nacharbeit in Raumtool 3D – ' + (opts.titel || doc.name || doc.id || 'Projekt'), ''].concat(...nacharbeit(doc, opts).map(a => [a.titel, ...a.punkte.map(p => '  – ' + p), ''])).join('\r\n'); }
+  function nacharbeitText(doc, opts = {}) { return ['Nacharbeit in Raumtool 3D – ' + (opts.titel || doc.projektName || doc.name || doc.id || 'Projekt'), ''].concat(...nacharbeit(doc, opts).map(a => [a.titel, ...a.punkte.map(p => '  – ' + p), ''])).join('\r\n'); }
   const api = { einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMIFC = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
