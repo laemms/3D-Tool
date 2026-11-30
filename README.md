@@ -169,6 +169,16 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Ablauf im Prüfung-Reiter: Bestandsaufnahme, Dach, Wohneinheiten (MFH), Prüfung, Export (Stand je Projekt in localStorage
   `gm.export.<id>` als Inhaltssignatur ohne Zeitstempel: „aktuell“ oder „seitdem geändert“), Raumtool-Import.
 
+### Abgleich mit der Bestandsaufnahme
+
+- Die Bestandsaufnahme ist führend für Name, Nutzung, Temperatur und Beheizung der Räume (`syncFromBA` bei jedem Laden); im
+  Gebäudemodell sind diese Felder bei verknüpften Räumen gesperrt (vorher ließ sich umbenennen, beim nächsten Laden war es weg).
+  Eigene Räume (ohne Bestandsaufnahme-Kennung) bleiben frei benennbar. Wände, Öffnungsänderungen und Wohneinheiten bleiben im Modell.
+- Prüfung (Seite, `baAbgleich`): Räume, die in der Bestandsaufnahme erfasst sind, aber im Modell fehlen, und Geschosse mit
+  geänderter Raumgeometrie (`geoAlt`). „Wände neu übernehmen“ erzeugt nur diese Geschosse neu. Test: `test/abgleich_test.py`.
+- Abwärtskompatibilität: `fixtures/alt/beispiel_<stand>.json` sind gespeicherte Modelle früherer Stände (ab ade166f), erzeugt mit
+  dem jeweiligen Kern; `test/kompat.test.js` lädt sie mit dem aktuellen Stand (eigene Wand bleibt, Dach bleibt, IFC läuft).
+
 ### Tests (Stand 30.11.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,
