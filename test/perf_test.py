@@ -38,8 +38,11 @@ with sync_playwright() as pw:
     R['ifc'] = pg.evaluate("(() => { const t = performance.now(); const s = GMIFC.exportIFC(__gm.modelDoc(), {}); window.__ifcLen = s.length; return performance.now() - t; })()")
     # Wohneinheiten erkennen (ersetzt die Zuordnung aus den Testdaten) und Prüfung
     pg.click('#panel [data-tab="raeume"]'); pg.wait_for_timeout(100)
-    t0 = pg.evaluate('performance.now()'); pg.click('#we-auto'); pg.wait_for_timeout(50); (pg.click('#dlg-yes') if pg.is_visible('#dlg-yes') else None); pg.wait_for_function("document.querySelector('#webar').innerText.includes('zugeordnet')")
-    R['weErkennen'] = pg.evaluate('performance.now()') - t0; we = pg.inner_text('#webar'); print('WE:', we.replace('\n', ' '))
+    # gemessen in der Seite: Bestätigen bis neu gezeichnete Anzeige (ohne Umläufe des Testwerkzeugs, die unter Last schwanken)
+    R['weErkennen'] = pg.evaluate("""() => new Promise(res => { const box = document.querySelector('#webar'); let t1 = performance.now();
+      const ob = new MutationObserver(() => { ob.disconnect(); res(performance.now() - t1); }); ob.observe(box, { childList: true });
+      document.querySelector('#we-auto').click(); const d = document.querySelector('#dlg'); if (d && d.open) { t1 = performance.now(); document.querySelector('#dlg-yes').click(); } })""")
+    pg.wait_for_function("document.querySelector('#webar').innerText.includes('zugeordnet')"); we = pg.inner_text('#webar'); print('WE:', we.replace('\n', ' '))
     assert 'prüfen' not in we, we
     pg.screenshot(path='/tmp/perf_we_' + name + '.png')
     info = pg.evaluate("({ raeume: __gm.st.floors.reduce((s, f) => s + GM.roomsWithMeta(f.g, f.meta).length, 0), waende: __gm.st.floors.reduce((s, f) => s + f.g.waende.length, 0), ifc: __ifcLen, pruef: document.querySelector('#pruef').children.length })")

@@ -132,7 +132,13 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Dach 100-mm-Raster bis Dachunterseite; trifft die Raumtool-Volumen der Testhäuser auf < 0,1 %), Außenwand netto und
   Fenster/Türen nach 8 Himmelsrichtungen (Innenmaße: Länge der Raumseite an einer Außenwand × lichte Höhe). Grundlage für die
   spätere eigene Heizlast und zum Gegenprüfen mit H73.
-- Prüfung: zwei nicht verbundene Außenwände, die sich über Eck um weniger als t² überlappen (Räume dichter als die Wanddicke),
+  Boden und Decke je Raum (seit 05.12.2026): Geschosse übereinander gestellt, Schnittflächen exakt (Dreiecke, Sutherland-Hodgman):
+  über/unter beheizten und unbeheizten Räumen, über Wänden anteilig, außerhalb des Umrisses darunter Erdreich (Geschoss bis
+  1 m über ±0) bzw. Außenluft, unterstes Geschoss Erdreich; oben: Satteldach u. a. „ab Decke“ → unbeheizter Dachraum, ausgebaut
+  oder Flachdach → Außenluft, Teile ohne Geschoss darüber → Außenluft. „Boden/Decke grenzt an“ aus der Bestandsaufnahme geht vor
+  (`modelDoc` übernimmt es je Raum). CSV-Spalten Boden an Erdreich / über unbeheizt / über Außenluft, Decke unter unbeheizt /
+  an Außenluft/Dach; Kellerfenster an Erdreich zählen als Fenster der Richtung, Türen zu Nachbar/unbeheizt in eigener Spalte.
+- Prüfung: zwei nicht verbundene Außenwände, die sich über Eck um höchstens 1,1 · t² überlappen (einspringende Ecke: beide Wände decken den Eckblock; oder Räume dichter als die Wanddicke),
   sind ein Hinweis statt einer Warnung (Beispielhaus 1978: Bad/Wohnen).
 
 ### Mehrfamilienhaus (bis 20 WE und mehr)
@@ -154,6 +160,8 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Tests: Testhaus D (20 WE, EG + 4 OG) und E (24 WE, 46 m, 3 Geschosse); `test/perf_test.py [Testhaus]` mit Budgets
   (Laden < 1,5 s, Neuzeichnen < 40 ms, Maus < 16 ms, Haus < 400 ms, IFC < 1,5 s), `test/speicher_test.py` (Aufteilen/Zusammensetzen).
   Gemessen 30.11.2026 (Chromium headless, Software-GL): Neuzeichnen 5–18 ms, Maus 5–7 ms, Haus 60–90 ms, IFC 60–80 ms (≈ 1 MB).
+  Wohneinheiten erkennen wird seit 05.12. in der Seite gemessen (Bestätigen bis Anzeige): 20–100 ms; vorher mit den Umläufen des
+  Testwerkzeugs 300–570 ms je nach Last, was knapp am Budget von 400 ms lag.
 
 ### Raumtool-Test 30.11.2026 (Raumtool 3D V13)
 
@@ -209,6 +217,27 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Barrierefreiheit (`test/a11y_test.py [--dunkel]`, axe-core 4 in `/tmp/nm`: WCAG 2.1 A/AA, Stufen serious/critical, alle
   Reiter, Auswahl, 3D, Tastenhilfe, ohne Projekte; 05.12. gefunden: Kontrast Akzentgrün und Grauschrift → #077650 / #5f6b66).
   Firefox/WebKit: Browser hier nicht installierbar (Netz), geprüft wird Chromium (Claude-App, Edge, Chrome).
+- `test/ba_fuzz.test.js [anzahl] [startwert] [rauschen] [--sammeln]` (in `npm test` mit 150 + 50): zufällige, plausible
+  Projekte im Format der Bestandsaufnahme (`tools/ba_zufall.js`: Rechteckteilung mit 11,5/17,5/24 cm, L-förmiges Haus, Schrägecke,
+  L-Räume mit Rücksprung, Doppelhaushälfte, Wohnung im MFH mit Nachbarwohnung/Treppenhaus, Keller an Erdreich, Fenster, Türen,
+  Geschosse frei gelegt; mit Rauschen ±15 mm wie echtes Aufmaß). Prüft: jeder Raum genau einmal mit Name/Beheizung, Kontur
+  ≤ 31 mm (Fangradius) neben den Innenmaßen, Fläche, Wanddicken, alle Öffnungen in der richtigen Wandart und im Wandkörper,
+  Angrenzungen, Geschosse übereinander, Prüfung ohne Warnung, Flächenliste (Außenseiten, Richtungen, Boden/Decke), IFC lesbar.
+  Lauf 05.12.: 3 800 Projekte (51 553 Räume, 117 144 Öffnungen) fehlerfrei, nachdem gefunden und behoben:
+  Türen ohne Abstand landeten im längsten Nachbarabschnitt statt beim angegebenen Nachbarraum und fielen dort als „doppelt“ weg;
+  L-Räume, deren Schwerpunkt außerhalb liegt, wurden keinem Raum der Bestandsaufnahme zugeordnet (Name, Temperatur fehlten;
+  jetzt `GM.innen`: Punkt sicher im Raum, auch für Auswahl und Beschriftung); fast parallele Wandachsen mit verschiedener Dicke
+  erzeugten eine Spitze aus der Raumkontur (jetzt abgeschrägt, Nadeln und Fahnen unter 6 mm entfernt); zwei Wandstücke auf
+  derselben Achse überlappten bei knapp über 30 mm Versatz (Knoten genau auf der Achse teilt die Wand jetzt immer, sonst flossen
+  zwei Räume zusammen); kurzer Rücksprung eines L-Raums an einem Wandende (≤ 0,5 m, ohne Gegenüber) wurde ein Wandstummel
+  (jetzt Hilfskante); Fangen am nächstgelegenen statt am ersten Punkt.
+- `test/ifc_inhalt_test.py` (in `test:ifc`): IFC-Inhalt mit IfcOpenShell gegen das Modell: Geschosse (Name, Höhe), Wände
+  (IsExternal, Angrenzung, Schichtdicke, Geschoss), Fenster/Türen (Klasse, Maße, IsExternal, in ihrer Wand), Räume (Nutzung,
+  Bezeichnung mit Temperatur, Solltemperatur, Wohneinheit, genau eine Zone, Geschoss) für 16 Häuser; erkennt absichtlich
+  eingebaute Fehler (Gegenprobe 70 Abweichungen).
+- `test/ba_tool_test.py /pfad/index.html`: Zusammenspiel mit dem echten Bestandsaufnahme-Tool (nicht im Repository, nur lokal):
+  Projekte in `ba.v1`, das Tool zeigt sie unter „Module“ und läuft durch alle 7 Schritte ohne Fehler, das Gebäudemodell im selben
+  Ordner liest sie, speichert `ba.v1.modell` und lässt `ba.v1` unverändert. Lauf 05.12. mit dem Stand vom 01.12. fehlerfrei.
 - `test/ifc_schema_test.py`: IFC2x3-Schema und WHERE-Regeln mit IfcOpenShell 0.9 (`pip install ifcopenshell`) für 29 Varianten
   plus Geometrie (jeder Körper mit Ausdehnung). `tools/ifc_validieren.py datei.ifc …` für einzelne Dateien.
   `test/ifc_geometrie_test.py [eigene.json …]`: Raumvolumen aus der IFC-Geometrie gegen die Flächenliste (≤ 0,5 %), keine

@@ -280,7 +280,7 @@
         return [w1.a, w1.b].some(x => [w2.a, w2.b].some(y => { const p = N.get(x), q = N.get(y); return Math.hypot(p.x - q.x, p.y - q.y) < T; })); };
       for (let i = 0; i < ids.length; i++) for (let k = i + 1; k < ids.length; k++) { const A = clip(body[ids[i]], body[ids[k]]); if (A <= 20000) continue;
         if (schraeg(W.get(ids[i]), W.get(ids[k])) && A < 0.5 * Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Schräge Ecke: Wandenden überlappen ' + (A / 1e6).toFixed(2).replace('.', ',') + ' m² (rechtwinklige Wandenden, für Raumtool unkritisch)', { kind: 'wall', id: ids[i] });
-        else if (eckeDicht(W.get(ids[i]), W.get(ids[k])) && A < Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Außenwände zweier Räume überlappen an einer Ecke (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²): die Räume liegen dort dichter als die Wanddicke, Aufmaß prüfen', { kind: 'wall', id: ids[i] });
+        else if (eckeDicht(W.get(ids[i]), W.get(ids[k])) && A <= 1.1 * Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Außenwände zweier Räume überlappen an einer Ecke (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²): an einspringenden Ecken normal und für Raumtool unkritisch, sonst Aufmaß prüfen', { kind: 'wall', id: ids[i] }) // einspringende Ecke: beide Wände decken den Eckblock t × t;
         else add('warn', 'Wände überschneiden sich (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²)', { kind: 'wall', id: ids[i] }); }
       // Öffnungen außerhalb der Wand oder übereinander
       const byW = {};
@@ -367,14 +367,40 @@
      Länge der Raumseite an einer Außenwand × lichte Höhe; netto = brutto − Öffnungen. Zum Gegenprüfen mit Raumtool/H73. */
   const RICHT = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
   const GRENZ = { aussen: 'Außenluft', erdreich: 'Erdreich', nachbar: 'Nachbargebäude', unbeheizt: 'unbeheizter Bereich' };
+  /* Schnittfläche zweier einfacher Polygone (Räume, Umrisse; beliebig geformt): in Dreiecke zerlegen (Ohrenschneiden), Dreieckspaare
+     mit Sutherland-Hodgman schneiden. Genau, für Räume mit bis zu einigen Dutzend Ecken schnell genug. */
+  const flA = P => { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+  const kr = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  function dreiecke(P0) { const P = flA(P0) < 0 ? P0.slice().reverse() : P0.slice(), out = []; let g = 0;
+    while (P.length > 3 && g++ < 2000) { let ok = false;
+      for (let i = 0; i < P.length; i++) { const a = P[(i + P.length - 1) % P.length], b = P[i], c = P[(i + 1) % P.length]; if (kr(a, b, c) <= 1e-9) continue;
+        if (P.some(q => q !== a && q !== b && q !== c && kr(a, b, q) >= 0 && kr(b, c, q) >= 0 && kr(c, a, q) >= 0)) continue; out.push([a, b, c]); P.splice(i, 1); ok = true; break; }
+      if (!ok) { P.splice(1, 1); } } // entartet (Nadel, doppelte Punkte): Punkt verwerfen
+    if (P.length === 3 && Math.abs(flA(P)) > 1e-6) out.push(P); return out; }
+  function konvexSchnitt(S, C) { let o = S; for (let i = 0; i < C.length && o.length; i++) { const a = C[i], b = C[(i + 1) % C.length], inp = o; o = [];
+      for (let j = 0; j < inp.length; j++) { const P = inp[j], Q = inp[(j + 1) % inp.length], sp = kr(a, b, P), sq = kr(a, b, Q); if (sp >= 0) o.push(P); if ((sp >= 0) !== (sq >= 0)) { const t = sp / (sp - sq); o.push([P[0] + (Q[0] - P[0]) * t, P[1] + (Q[1] - P[1]) * t]); } } }
+    return o; }
+  const box = P => { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  function schnittFlaeche(A, B) { if (A.b[0] > B.b[2] || B.b[0] > A.b[2] || A.b[1] > B.b[3] || B.b[1] > A.b[3]) return 0; let s = 0; for (const t of A.t) for (const u of B.t) { const q = konvexSchnitt(t, u); if (q.length > 2) s += Math.abs(flA(q)); } return s; }
+  const flaechenObjekt = P => ({ P, b: box(P), t: dreiecke(P), A: Math.abs(flA(P)) });
+
   function flaechenListe(doc, opts = {}) {
     const nord = opts.nord || 0, out = [], DA = doc.dach ? GM.dach(doc, doc.dach) : null, fs = doc.geschosse || [];
     const stp = GM.stapeln(fs.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
     const richtung = (nx, ny) => { const az = ((Math.atan2(nx, -ny) * 180 / Math.PI + nord) % 360 + 360) % 360; return RICHT[Math.round(az / 45) % 8]; }; // Plan: y nach unten, Norden oben
+    // Boden und Decke: Geschosse mit Wänden von unten nach oben, Räume und Umriss übereinander gestellt
+    const mit = fs.filter(f => (f.waende || []).some(w => !GM.isHilf(w))), lage = new Map(mit.map((f, k) => { const o = stp[f.id] || { dx: 0, dy: 0 }, sh = P => P.map(c => [c[0] + o.dx, c[1] + o.dy]), U = GM.umriss(f);
+      return [f.id, { k, raeume: GM.roomsWithMeta(f, f.raeume || []).map(r => ({ ...flaechenObjekt(sh(r.kontur)), warm: r.beheizt !== 'nein' })), umriss: U.length >= 3 ? flaechenObjekt(sh(U)) : null }]; }));
+    // Fläche eines Raums gegen das Geschoss darunter/darüber: über/unter beheizten und unbeheizten Räumen, über Wänden anteilig, außerhalb des Umrisses „rest“
+    const gegen = (R, nb) => { let w = 0, u = 0; for (const x of nb.raeume) { const a = schnittFlaeche(R, x); if (x.warm) w += a; else u += a; }
+      const innen = Math.max(w + u, nb.umriss ? Math.min(R.A, schnittFlaeche(R, nb.umriss)) : w + u), wand = innen - w - u; let rest = Math.max(0, R.A - innen); // über Wänden: anteilig, an der Außenwand also zum Rest
+      if (w + u + rest > 0) { const k = wand / (w + u + rest); w += w * k; u += u * k; rest += rest * k; } else rest = wand;
+      return { raum: w, unbeheizt: u, rest }; };
+    const DACH_UEBER = DA ? (DA.form === 'flach' || DA.bezug === 'boden' ? 'aussen' : 'unbeheizt') : 'aussen'; // Satteldach u. a. auf der Decke: unbeheizter Dachraum
     for (const f of fs) { const g = f, N = new Map(g.knoten.map(n => [n.id, n])), rs = GM.roomsWithMeta(g, f.raeume || []), lh = f.lichteHoehe_mm || 2500, o = stp[f.id] || { dx: 0, dy: 0 };
       const ws = g.waende.filter(w => !GM.isHilf(w)).map(w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, L, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; });
       const zweiseitig = new Map(); rs.forEach(r => r.waende.forEach(w => zweiseitig.set(w, (zweiseitig.get(w) || 0) + 1)));
-      for (const r of rs) { const k = r.kontur, c = GM.centroid(k), aw = {}, fe = {}, sonst = { erdreich: 0, nachbar: 0, unbeheizt: 0 }; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
+      for (const r of rs) { const k = r.kontur, aw = {}, fe = {}, sonst = { erdreich: 0, nachbar: 0, unbeheizt: 0, oeff: 0 }; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
         const m2 = r.meta_hoehe || null, h = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId && x.hoehe_mm) ? (f.raeume.find(x => x.bestandsaufnahmeId === r.bestandsaufnahmeId).hoehe_mm) : lh;
         for (let i = 0; i < k.length; i++) { const p = k[i], q = k[(i + 1) % k.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 50) continue; const d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           let n = [-d[1], d[0]]; if (GM.inPoly([m[0] + n[0] * 60, m[1] + n[1] * 60], k)) n = [-n[0], -n[1]]; // Normale nach außen
@@ -382,21 +408,27 @@
           if (!hit || !hit.w.ext || (zweiseitig.get(hit.w.id) || 0) >= 2) continue; /* Wand zwischen zwei Räumen ist keine Außenfläche */ const R = richtung(n[0], n[1]);
           let fo = 0; for (const op of g.oeffnungen.filter(x => x.wand === hit.w.id)) { const cc = op.abstand + op.breite / 2, pm = [hit.a.x + hit.u[0] * cc, hit.a.y + hit.u[1] * cc], pr = GM.segProj(pm, p, q);
             if (pr.t >= 0 && pr.t <= 1 && pr.d <= hit.w.t + 60) fo += op.breite * op.hoehe / 1e6; }
-          if (hit.w.grenzt && hit.w.grenzt !== 'aussen') { sonst[hit.w.grenzt] += Math.max(0, L * h / 1e6 - fo); continue; } // Erdreich, Nachbargebäude, unbeheizt: eigene Spalten, nicht nach Richtung
+          if (hit.w.grenzt && hit.w.grenzt !== 'aussen') { sonst[hit.w.grenzt] += Math.max(0, L * h / 1e6 - fo); // Erdreich, Nachbargebäude, unbeheizt: eigene Spalten, nicht nach Richtung
+            if (hit.w.grenzt === 'erdreich') fe[R] += fo; else sonst.oeff += fo; continue; } // Kellerfenster (Lichtschacht) gehen an Außenluft, Türen zum Treppenhaus/Nachbarn extra
           aw[R] += L * h / 1e6; fe[R] += fo; }
         // Volumen: Raster 100 mm, Höhe bis Decke bzw. Dachunterseite
         const xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 100; let hs = 0, nP = 0; const unter = DA && DA.geschoss === f.id;
         if (unter) for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) { if (!GM.inPoly([x, y], k)) continue;
           hs += Math.max(0, Math.min(h, GM.dachUnten(DA, x + o.dx, y + o.dy) - (f.niveau_mm || 0))); nP++; }
         const A = r.flaeche_m2, Vr = A * (nP ? hs / nP : h) / 1000; // genaue Fläche × mittlere Höhe
-        out.push({ geschoss: f.name, raum: r.name, we: r.we || '', nutzung: r.nutzung || '', beheizt: r.beheizt === 'nein' ? 'nein' : 'ja', temp: r.temp, flaeche_m2: A, hoehe_m: h / 1000, volumen_m3: Vr,
-          aussenwand: Object.fromEntries(RICHT.map(x => [x, Math.max(0, aw[x] - fe[x])])), oeffnungen: fe, erdreich_m2: sonst.erdreich, nachbar_m2: sonst.nachbar, unbeheizt_m2: sonst.unbeheizt }); } }
+        const mr = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}; // Angabe der Bestandsaufnahme: Boden/Decke grenzt an
+        const L0 = lage.get(f.id), boden = { erdreich: 0, unbeheizt: 0, aussen: 0, raum: 0 }, decke = { unbeheizt: 0, aussen: 0, raum: 0 }, qm = v => v / 1e6;
+        if (L0) { const R = flaechenObjekt(k.map(c => [c[0] + o.dx, c[1] + o.dy])), unten = mit[L0.k - 1] && lage.get(mit[L0.k - 1].id), oben = mit[L0.k + 1] && lage.get(mit[L0.k + 1].id), bodenRest = (f.niveau_mm || 0) <= 1000 ? 'erdreich' : 'aussen';
+          if (mr.boden && mr.boden in boden) boden[mr.boden] = A; else if (!unten) boden.erdreich = A; else { const x = gegen(R, unten), s = A / (qm(x.raum + x.unbeheizt + x.rest) || 1); boden.raum = qm(x.raum) * s; boden.unbeheizt = qm(x.unbeheizt) * s; boden[bodenRest] += qm(x.rest) * s; }
+          if (mr.decke && mr.decke in decke) decke[mr.decke] = A; else if (!oben) decke[DA && DA.geschoss === f.id ? DACH_UEBER : 'aussen'] = A; else { const x = gegen(R, oben), s = A / (qm(x.raum + x.unbeheizt + x.rest) || 1); decke.raum = qm(x.raum) * s; decke.unbeheizt = qm(x.unbeheizt) * s; decke.aussen += qm(x.rest) * s; } }
+        out.push({ geschoss: f.name, raum: r.name, baId: r.bestandsaufnahmeId || null, we: r.we || '', nutzung: r.nutzung || '', beheizt: r.beheizt === 'nein' ? 'nein' : 'ja', temp: r.temp, flaeche_m2: A, hoehe_m: h / 1000, volumen_m3: Vr,
+          aussenwand: Object.fromEntries(RICHT.map(x => [x, Math.max(0, aw[x] - fe[x])])), oeffnungen: fe, erdreich_m2: sonst.erdreich, nachbar_m2: sonst.nachbar, unbeheizt_m2: sonst.unbeheizt, oeffnungen_innen_m2: sonst.oeff, boden, decke }); } }
     return out; }
   function flaechenCSV(doc, opts = {}) { const z = v => v == null || v === '' ? '' : typeof v === 'number' ? v.toFixed(2).replace('.', ',') : '"' + String(v).replace(/"/g, '""') + '"';
-    const rows = flaechenListe(doc, opts), kopf = ['Geschoss', 'Raum', 'WE', 'Nutzung', 'beheizt', 'Soll °C', 'Fläche m²', 'lichte Höhe m', 'Volumen m³', ...RICHT.map(x => 'AW netto ' + x + ' m²'), ...RICHT.map(x => 'Fenster/Türen ' + x + ' m²'), 'Wand an Erdreich m²', 'Wand an Nachbargebäude m²', 'Wand an unbeheizt m²'];
+    const rows = flaechenListe(doc, opts), kopf = ['Geschoss', 'Raum', 'WE', 'Nutzung', 'beheizt', 'Soll °C', 'Fläche m²', 'lichte Höhe m', 'Volumen m³', ...RICHT.map(x => 'AW netto ' + x + ' m²'), ...RICHT.map(x => 'Fenster/Türen ' + x + ' m²'), 'Wand an Erdreich m²', 'Wand an Nachbargebäude m²', 'Wand an unbeheizt m²', 'Türen/Fenster zu Nachbar/unbeheizt m²', 'Boden an Erdreich m²', 'Boden über unbeheizt m²', 'Boden über Außenluft m²', 'Decke unter unbeheizt m²', 'Decke an Außenluft/Dach m²'];
     const sum = k => rows.reduce((s, r) => s + r[k], 0);
-    return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x]), r.erdreich_m2, r.nachbar_m2, r.unbeheizt_m2].map(z).join(';')),
-      ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0)), sum('erdreich_m2'), sum('nachbar_m2'), sum('unbeheizt_m2')].map(z).join(';')].join('\r\n') + '\r\n'; }
+    return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x]), r.erdreich_m2, r.nachbar_m2, r.unbeheizt_m2, r.oeffnungen_innen_m2, r.boden.erdreich, r.boden.unbeheizt, r.boden.aussen, r.decke.unbeheizt, r.decke.aussen].map(z).join(';')),
+      ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0)), sum('erdreich_m2'), sum('nachbar_m2'), sum('unbeheizt_m2'), sum('oeffnungen_innen_m2'), ...['erdreich', 'unbeheizt', 'aussen'].map(x => rows.reduce((s, r) => s + r.boden[x], 0)), ...['unbeheizt', 'aussen'].map(x => rows.reduce((s, r) => s + r.decke[x], 0))].map(z).join(';')].join('\r\n') + '\r\n'; }
   const api = { flaechenListe, flaechenCSV, einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMIFC = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

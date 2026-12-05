@@ -16,6 +16,17 @@
   const signedArea = q => { let s = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
   const centroid = q => { let A = 0, cx = 0, cy = 0; for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length], c = a[0] * b[1] - b[0] * a[1]; A += c; cx += (a[0] + b[0]) * c; cy += (a[1] + b[1]) * c; } A /= 2; return Math.abs(A) < 1e-9 ? q[0] : [cx / (6 * A), cy / (6 * A)]; };
   const inPoly = (p, q) => { let c = false; for (let i = 0, j = q.length - 1; i < q.length; j = i++) { const a = q[i], b = q[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  /* Punkt sicher im Polygon (Raumkennung, Beschriftung): der Schwerpunkt, wenn er innen liegt und Abstand zum Rand hat, sonst die
+     Mitte des breitesten Abschnitts auf Suchlinien. Bei L- und U-förmigen Räumen liegt der Schwerpunkt oft außerhalb oder im
+     Nachbarraum; dann fand die Zuordnung zur Bestandsaufnahme den Raum nicht. rand in Einheiten des Polygons. */
+  const segDist = (p, a, b) => { const d = [b[0] - a[0], b[1] - a[1]], L2 = d[0] * d[0] + d[1] * d[1] || 1, t = Math.max(0, Math.min(1, ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / L2)); return Math.hypot(p[0] - a[0] - d[0] * t, p[1] - a[1] - d[1] * t); };
+  const randAbst = (p, q) => { let m = Infinity; for (let i = 0; i < q.length; i++) m = Math.min(m, segDist(p, q[i], q[(i + 1) % q.length])); return m; };
+  const innen = (q, rand = 150) => { const c = centroid(q); if (q.length < 3) return c; const cIn = inPoly(c, q), dc = cIn ? randAbst(c, q) : -1; if (dc >= rand) return c;
+    let best = cIn ? c : null, bd = dc; const xs = q.map(p => p[0]), ys = q.map(p => p[1]), B = [[Math.min(...xs), Math.max(...xs)], [Math.min(...ys), Math.max(...ys)]];
+    for (const ax of [1, 0]) for (let k = 1; k < 24; k++) { const v = B[ax][0] + (B[ax][1] - B[ax][0]) * k / 24, cut = [];
+      for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; if ((a[ax] > v) !== (b[ax] > v)) cut.push(a[1 - ax] + (b[1 - ax] - a[1 - ax]) * (v - a[ax]) / (b[ax] - a[ax])); }
+      cut.sort((u, w) => u - w); for (let j = 0; j + 1 < cut.length; j += 2) { const m = (cut[j] + cut[j + 1]) / 2, p = ax ? [m, v] : [v, m]; if (!inPoly(p, q)) continue; const d = randAbst(p, q); if (d > bd) { bd = d; best = p; } } }
+    return best || c; };
   /* Schnittpunkt zweier Geraden (Punkt + Richtung); null bei parallel */
   const lineX = (p, d, q, e) => { const den = cross(d, e); if (Math.abs(den) < 1e-9) return null; const t = cross(sub(q, p), e) / den; return [p[0] + d[0] * t, p[1] + d[1] * t]; };
   /* Abstand Punkt–Strecke und Parameter t */
@@ -26,9 +37,11 @@
      S = [-d.y, d.x] für d = b - a (im Bildschirm rechts der Laufrichtung). ts = t/2: Achse in Wandmitte;
      ts = 0 oder t: Achse auf einer Wandfläche (so liegen Außenwände mit der Achse auf der Rauminnenseite). */
   function buildGraph(segs, tol = TOL) {
-    // 1. Endpunkte fangen
+    // 1. Endpunkte fangen, jeweils am nächstgelegenen Punkt im Fangradius (nicht am ersten gefundenen). Versätze bis zum Fangradius
+    //    (z. B. 11,5 neben 17,5 cm = 30 mm Achsversatz) werden zusammengezogen: die Wände verschieben sich um höchstens 15 mm.
     const pts = [];
-    const snap = p => { for (const q of pts) if (len(sub(p, q.p)) <= tol) { q.n++; q.p = [q.p[0] + (p[0] - q.p[0]) / q.n, q.p[1] + (p[1] - q.p[1]) / q.n]; return q; } const q = { p: p.slice(), n: 1 }; pts.push(q); return q; };
+    const snap = p => { let q = null, bd = Infinity; for (const x of pts) { const d = len(sub(p, x.p)); if (d <= tol && d < bd) { bd = d; q = x; } }
+      if (q) { q.n++; q.p = [q.p[0] + (p[0] - q.p[0]) / q.n, q.p[1] + (p[1] - q.p[1]) / q.n]; return q; } q = { p: p.slice(), n: 1 }; pts.push(q); return q; };
     let S = segs.filter(s => len(sub(s.b, s.a)) > tol).map(s => ({ ...s, A: snap(s.a), B: snap(s.b) }));
     S.forEach(s => { s.a = s.A.p; s.b = s.B.p; });
     // Endpunkte endgültig setzen (Mittelwert des Clusters)
@@ -48,7 +61,8 @@
     const edges = new Map();
     for (const s of S) {
       const a = P(nodeOf(s.A)), b = P(nodeOf(s.B)), on = [{ n: nodeOf(s.A), t: 0 }, { n: nodeOf(s.B), t: 1 }];
-      for (const n of nodes) { if (n === on[0].n || n === on[1].n) continue; const pr = segProj(P(n), a, b), L = len(sub(b, a)); if (pr.d <= tol && pr.t * L > tol && (1 - pr.t) * L > tol) on.push({ n, t: pr.t }); }
+      // ein Knoten genau auf der Achse teilt die Wand auch nahe am Ende (knapp außerhalb des Fangradius), sonst überlappen zwei Wandstücke
+      for (const n of nodes) { if (n === on[0].n || n === on[1].n) continue; const pr = segProj(P(n), a, b), L = len(sub(b, a)), m = pr.d <= 2 ? 2 : tol; if (pr.d <= tol && pr.t * L > m && (1 - pr.t) * L > m) on.push({ n, t: pr.t }); } // ein Knoten genau auf der Wand teilt sie immer, sonst überlappen zwei Wandstücke
       on.sort((x, y) => x.t - y.t);
       for (let k = 0; k + 1 < on.length; k++) {
         const n1 = on[k].n, n2 = on[k + 1].n; if (n1 === n2) continue;
@@ -96,10 +110,16 @@
     const q = [];
     for (let i = 0; i < L.length; i++) {
       const A = L[(i - 1 + L.length) % L.length], B = L[i];
-      const x = lineX(A.p, A.d, B.p, B.d);
-      if (x && Math.abs(cross(A.d, B.d)) > 1e-3) q.push(x);
-      else if (Math.abs(A.o - B.o) > 1) { q.push([B.a[0] + A.nIn[0] * A.o, B.a[1] + A.nIn[1] * A.o]); q.push([B.a[0] + B.nIn[0] * B.o, B.a[1] + B.nIn[1] * B.o]); }
+      // fast parallele Kanten mit verschiedenem Versatz schneiden sich weit entfernt (Spitze aus dem Raum heraus): dann abgeschrägt wie parallel
+      const x = lineX(A.p, A.d, B.p, B.d), weit = !!x && len(sub(x, B.a)) > 8 * Math.max(A.o, B.o, 50);
+      if (x && Math.abs(cross(A.d, B.d)) > 1e-3 && !weit) q.push(x);
+      else if (Math.abs(A.o - B.o) > 1 || weit) { q.push([B.a[0] + A.nIn[0] * A.o, B.a[1] + A.nIn[1] * A.o]); q.push([B.a[0] + B.nIn[0] * B.o, B.a[1] + B.nIn[1] * B.o]); }
     }
+    // Nadeln entfernen: eine kurze Kante, die ganz im Wandkörper der Nachbarwand liegt (zwei Stoßstellen dichter als die halbe
+    // Wanddicke), ergibt nach dem Versatz eine Spitze ohne Fläche; doppelte Punkte ebenso
+    // ebenso Fahnen und Zacken unter 6 mm Breite (Stoßstellen mit Versatz von wenigen Millimetern)
+    let ch = true; while (ch && q.length > 3) { ch = false; for (let i = 0; i < q.length; i++) { const a = q[(i + q.length - 1) % q.length], b = q[i], c = q[(i + 1) % q.length], u = sub(b, a), v = sub(c, b), lu = len(u), lv = len(v), cr = Math.abs(cross(u, v));
+      if (lu < 0.5 || lv < 0.5 || (dot(u, v) < 0 && cr <= 10 * Math.max(lu, lv)) || (cr < 1200 && segDist(b, a, c) < 6)) { q.splice(i, 1); ch = true; break; } } }
     return q;
   }
 
@@ -136,6 +156,14 @@
       else parts[parts.length - 1].bis = S.L;
       PARTS.set(o.r.id + ':' + i, parts);
     });
+    // Rücksprung am Wandende: kurze Raumseite (≤ 0,5 m) ohne Raum gegenüber, die an beiden Enden an Innenwände anschließt
+    // (L-Raum um ein Wandende, Nische). Dort steht keine eigene Wand, sondern das Ende der Nachbarwand: Hilfskante statt
+    // eines Wandstummels, der in die Nachbarwände ragt. Bei „beheizter Raum“ ohne Gegenüber genügt die Kürze.
+    // Von Hand als Außenwand festgelegte Seiten (auto: false) bleiben.
+    for (const o of R) o.r.segs.forEach((s, i) => { const parts = PARTS.get(o.r.id + ':' + i), n = o.r.segs.length; if (parts.length !== 1 || parts[0].nb) return;
+      const L = outN(o, i).L, innen = s.grenzt === 'raum' || !s.grenzt; if (L > 0.5 || s.grenzt === 'nachbar' || s.grenzt === 'unbeheizt' || (!innen && s.auto === false)) return;
+      const vor = PARTS.get(o.r.id + ':' + ((i + n - 1) % n)), nach = PARTS.get(o.r.id + ':' + ((i + 1) % n)), eingeschlossen = vor && nach && vor[vor.length - 1].nb && nach[0].nb;
+      if (eingeschlossen || (innen && s.grenzt === 'raum')) parts[0] = { von: parts[0].von, bis: parts[0].bis, t: 0, ext: false }; });
     // Achslage: Außenwand mit der Achse auf der Rauminnenseite (Dicke nach außen); Innenwand in der Mitte des Spalts.
     // Die Mitte ist von beiden Seiten gleich, so wird eine Innenwand nie doppelt erzeugt. Wo eine Raumseite von
     // Außen- auf Innenwand wechselt, verbindet eine Hilfskante ohne Wandkörper die beiden Achsen.
@@ -154,7 +182,7 @@
         const spread = (von, bis, xs) => { const tot = xs.reduce((a, x) => a + x.bw, 0), gap = Math.max(0, (bis - von - tot) / (xs.length + 1)); let c = von; xs.forEach(x => { c += gap; x.cc = c + x.bw / 2; c += x.bw; }); };
         const grp = new Map(), pos = list.map(op => { let bw = op.b || 0.9; if (S.L > 0.3) bw = Math.min(bw, S.L - 0.1); return { op, bw, cc: (op.abst != null && (op.anz || 1) <= 1) ? op.abst + bw / 2 : null }; });
         spread(0, S.L, pos.filter(x => x.cc == null));
-        if (parts.length > 1) for (const x of pos) { if (x.op.abst != null && (x.op.anz || 1) <= 1) continue; const inn = x.op.typ === 'innentuer', cand = parts.filter(q => inn ? q.nb : !q.nb); if (!cand.length) continue; const q = cand.reduce((u, v) => v.bis - v.von > u.bis - u.von ? v : u); if (!grp.has(q)) grp.set(q, []); grp.get(q).push(x); }
+        if (parts.length > 1) for (const x of pos) { if (x.op.abst != null && (x.op.anz || 1) <= 1) continue; const inn = x.op.typ === 'innentuer' || (x.op.typ === 'wohnungstuer' && parts.some(q => q.nb)); let cand = parts.filter(q => inn ? q.nb : !q.nb); if (!cand.length) continue; if (inn && s.nachbarId && cand.some(q => q.nb === s.nachbarId)) cand = cand.filter(q => q.nb === s.nachbarId); /* Tür zum angegebenen Nachbarraum */ const q = cand.reduce((u, v) => v.bis - v.von > u.bis - u.von ? v : u); if (!grp.has(q)) grp.set(q, []); grp.get(q).push(x); }
         for (const [q, xs] of grp) { xs.forEach(x => { x.bw = Math.min(x.bw, q.bis - q.von - 0.1); }); spread(q.von, q.bis, xs); }
         pos.forEach(({ op, bw, cc }) => { if (!(bw > 0.2)) return; const part = parts.find(q => cc >= q.von - 1e-6 && cc <= q.bis + 1e-6) || { ax: 0, t: extTh(s) }; const ax = part.ax || 0, m = [S.a[0] + S.dir[0] * cc + S.n[0] * ax, S.a[1] + S.dir[1] * cc + S.n[1] * ax]; openings.push({ m: [m[0] * 1000, m[1] * 1000], typ: op.typ, breite: Math.round(bw * 1000), brh: Math.round((op.bruest || 0) * 1000), hoehe: Math.round((op.h || 1) * 1000), quelle: op.id }); });
       });
@@ -166,7 +194,7 @@
         else if (len(sub(A.b, B.a)) > 0.005) segs.push({ a: A.b.map(v => v * 1000), b: B.a.map(v => v * 1000), t: HILF, ts: HILF / 2, ext: false, src: 'stoss' }); // Achsversatz ohne Wandkörper: beide Wandstücke stoßen dort bündig aneinander
       }
       pieces.forEach(pc => segs.push({ a: pc.a.map(v => v * 1000), b: pc.b.map(v => v * 1000), t: pc.t * 1000, ts: pc.ts * 1000, ext: pc.ext, grenzt: pc.grenzt, src: pc.src }));
-      const qi = o.q.slice(0, -1); roomRefs.push({ id: o.r.id, name: o.r.name, nutzung: o.r.nutzung, beheizt: o.r.beheizt, temp: o.r.temp, mitte: centroid(qi).map(v => v * 1000), flaeche_m2: Math.abs(o.sa) });
+      const qi = o.q.slice(0, -1); roomRefs.push({ id: o.r.id, name: o.r.name, nutzung: o.r.nutzung, beheizt: o.r.beheizt, temp: o.r.temp, mitte: innen(qi, 0.15).map(v => v * 1000), flaeche_m2: Math.abs(o.sa) });
     }
     const g = buildGraph(segs);
     // Öffnungen der nächstgelegenen Wand zuordnen, doppelte entfernen
@@ -250,7 +278,7 @@
   function roomsWithMeta(g, meta) {
     const used = new Set(), names = new Set((meta || []).map(x => x.name)); let k = 0;
     const fresh = () => { do k++; while (names.has('Raum ' + k)); names.add('Raum ' + k); return 'Raum ' + k; };
-    return rooms(g).map(r => { const m = (meta || []).find(x => !used.has(x) && x.mitte && inPoly(x.mitte, r.achse)); if (!m && r.flaeche_m2 < MIN_RAUM) return null; if (m) used.add(m); const c = centroid(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, we: m ? m.we || '' : '', mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
+    return rooms(g).map(r => { const m = (meta || []).find(x => !used.has(x) && x.mitte && inPoly(x.mitte, r.achse)); if (!m && r.flaeche_m2 < MIN_RAUM) return null; if (m) used.add(m); const c = innen(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, we: m ? m.we || '' : '', mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
   }
 
 
@@ -354,7 +382,7 @@
   /* ---- Modell aus Bestandsaufnahme und gespeichertem Stand (gemeinsam für Seite und Werkzeuge) ---- */
   function floorsFromBA(p) {
     return p.geschosse.map(f => { const r = fromBestandsaufnahme(p, f), g = r.graph; g.waende.forEach(w => delete w.src);
-      const meta = r.raeume.map(x => { const q = x.bestandsaufnahme; return { name: q ? q.name : 'Raum', nutzung: q ? q.nutzung || '' : '', temp: q ? q.temp : null, beheizt: q ? q.beheizt : null, bestandsaufnahmeId: q ? q.id : null, mitte: centroid(x.kontur).map(Math.round), soll: q ? q.flaeche_m2 : null }; });
+      const meta = r.raeume.map(x => { const q = x.bestandsaufnahme; return { name: q ? q.name : 'Raum', nutzung: q ? q.nutzung || '' : '', temp: q ? q.temp : null, beheizt: q ? q.beheizt : null, bestandsaufnahmeId: q ? q.id : null, mitte: innen(x.kontur).map(Math.round), soll: q ? q.flaeche_m2 : null }; });
       return { id: f.id, name: f.name || 'Geschoss', h: Math.round((f.geschossHoehe || 2.8) * 1000), g, meta }; });
   }
   /* Modelle vor Dez. 2026 kennen die Angrenzung nicht: an Außenwände, die in der frisch erzeugten Fassung an Erdreich,
@@ -380,7 +408,7 @@
     const hz = hoehen(p), mm = v => (v == null ? null : Math.round(v * 1000)), f0 = p.geschosse[0] || {};
     return { id: p.id, projektName: p.name || '', version, quelle: 'Gebäudemodell', objekt: { we: (p.objekt || {}).we ?? null, typ: (p.objekt || {}).typ || '' }, geaendert: Date.now(), bodenplatte_mm: f0.bodenD > 0 ? Math.round(f0.bodenD * 10) : null, dach: dachP || null,
       geschosse: floors.map(f => { const rs = roomsWithMeta(f.g, f.meta), bf = p.geschosse.find(x => x.id === f.id) || {}, h = hz.find(x => x.id === f.id);
-        const raeume = rs.map(r => { const q = (bf.raeume || []).find(x => x.id === r.bestandsaufnahmeId); return { ...metaOf(r, f.meta), hoehe_mm: q && q.hoehe > 0 ? mm(q.hoehe) : null, flaeche_m2: Math.round(r.flaeche_m2 * 100) / 100, kontur: r.kontur }; });
+        const raeume = rs.map(r => { const q = (bf.raeume || []).find(x => x.id === r.bestandsaufnahmeId); return { ...metaOf(r, f.meta), hoehe_mm: q && q.hoehe > 0 ? mm(q.hoehe) : null, ...(q && q.boden && q.boden.grenzt ? { boden: q.boden.grenzt } : {}), ...(q && q.decke && q.decke.grenzt ? { decke: q.decke.grenzt } : {}), flaeche_m2: Math.round(r.flaeche_m2 * 100) / 100, kontur: r.kontur }; });
         /* Decke als eine Platte über allen Räumen: haben alle Räume dieselbe Höhe, liegt die Rohdecke direkt darauf
            (lichte Höhe = Raumhöhe, Rohdecke = Geschosshöhe − Fußboden − lichte Höhe − Abhängung, wie im Raumtool 3D) */
         let lh = h ? mm(h.lh) : bf.hoehe ? mm(bf.hoehe) : null, rd = h ? mm(h.rde) : null, quelle = 'geschoss';
@@ -604,6 +632,6 @@
     for (const f of doc.geschosse || []) for (const r of roomsWithMeta(f, f.raeume)) { if (!r.we) continue; if (!m.has(r.we)) m.set(r.we, { we: r.we, raeume: [], flaeche_m2: 0 }); const e = m.get(r.we); e.raeume.push({ geschoss: f.name, name: r.name, flaeche_m2: r.flaeche_m2 }); e.flaeche_m2 += r.flaeche_m2; }
     return [...m.values()].sort((a, b) => a.we.localeCompare(b.we, 'de', { numeric: true })); }
 
-  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, grenztNachtragen, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, inPoly, ptsOf };
+  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, grenztNachtragen, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, innen, inPoly, ptsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GM = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

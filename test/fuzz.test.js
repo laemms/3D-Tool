@@ -32,6 +32,8 @@ function schritt(g) { // eine zufällige Bearbeitung
 }
 let n = 0, ifcGeprueft = 0; const start = Date.now(), ifcs = [];
 const faelle = Object.entries(haeuser).map(([k, mk]) => [k, mk()]); { const p = require('../fixtures/beispiel.json'), fl = GM.floorsFromBA(p); faelle.push(['Beispielhaus', { ...GM.modelDoc(p, fl, 4, GM.dachStandard(p)) }]); }
+// zusätzlich Zufallsprojekte aus der Bestandsaufnahme (L-Räume, Schrägecke, Doppelhaushälfte mit Nachbarwand, L-förmiges Haus)
+for (const z of [7, 138, 2140]) { const { p } = require('../tools/ba_zufall.js').baZufall(z), fl = GM.floorsFromBA(p); fl.forEach(f => { f.g = GMIFC.einruecken(f.g); }); faelle.push(['Zufall ' + z, GM.modelDoc(p, fl, 4, GM.dachStandard(p))]); }
 for (const [name, doc0] of faelle) {
   const doc = JSON.parse(JSON.stringify(doc0)), fi = doc.geschosse.findIndex(f => f.waende.length > 4), f = doc.geschosse[fi];
   let g = { knoten: f.knoten, waende: f.waende, oeffnungen: f.oeffnungen }, meta = f.raeume; const verlauf = [];

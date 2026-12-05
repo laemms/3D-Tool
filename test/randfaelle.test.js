@@ -72,4 +72,18 @@ for (const [k, v] of [['neigung', 0], ['neigung', 89], ['ueberTraufe', 0], ['dic
   assert.ok(!GM.floorsFromSaved(p, alt2).find(f => f.id === 'eg').g.waende.find(w => w.id === wn.id).grenzt, 'Innenwand bekommt keine Angrenzung');
   const neu = JSON.parse(JSON.stringify(m)); neu.geschosse.find(g => g.id === 'eg').waende.find(w => w.id === wn.id).grenzt = undefined;
   assert.ok(!GM.floorsFromSaved(p, JSON.parse(JSON.stringify(neu))).find(f => f.id === 'eg').g.waende.find(w => w.id === wn.id).grenzt, 'bewusst auf Außenluft gestellt bleibt Außenluft'); }
-console.log('ok  Randfälle: leer, Sonderzeichen, Mini-/Schrägräume, unvollständige Daten, ' + 3 * 6 * 2 * 2 * 2 + ' Dachvarianten, Extremwerte, geänderte Bestandsaufnahme, Angrenzung');
+// 10. Boden und Decke nach Angrenzung: Keller unter einem Raum, Obergeschoss nur über diesem Raum, Satteldach auf der OG-Decke
+{ const kg = G('kg', 'KG', [rechteck('k1', 'Keller', 0, 0, 4, 5, { beheizt: 'nein' })], { geschossHoehe: 2.5, hoehe: 2.2 }), eg = G('eg', 'EG', [rechteck('e1', 'Wohnen', 0, 0, 4, 5, { temp: 20 }), rechteck('e2', 'Küche', 4.115, 0, 3.885, 5, { temp: 20 })]),
+    og = G('og', 'OG', [rechteck('o1', 'Kind', 0, 0, 4, 5, { temp: 20 })]), p = P([kg, eg, og]), fl = GM.floorsFromBA(p), da = { ...GM.dachStandard(p), form: 'sattel', bezug: 'decke' };
+  const l = GMIFC.flaechenListe(GM.modelDoc(p, fl, 4, da), {}), R = n => l.find(r => r.raum === n), nah = (a, b, wo) => assert.ok(Math.abs(a - b) < 0.02, wo + ': ' + a.toFixed(3) + ' statt ' + b);
+  nah(R('Keller').boden.erdreich, 20, 'Keller auf Erdreich'); nah(R('Keller').decke.raum, 20, 'Keller unter Wohnen');
+  nah(R('Wohnen').boden.unbeheizt, 20, 'Wohnen über Keller'); nah(R('Wohnen').decke.raum, 20, 'Wohnen unter Kind');
+  nah(R('Küche').boden.erdreich, R('Küche').flaeche_m2, 'Küche auf Erdreich (nicht unterkellert, auch der Streifen über der Kellerwand)'); nah(R('Küche').decke.aussen, R('Küche').flaeche_m2, 'Küche unter Flachdach (kein OG darüber)');
+  nah(R('Kind').boden.raum, 20, 'Kind über Wohnen'); nah(R('Kind').decke.unbeheizt, 20, 'Kind unter unbeheiztem Dachraum');
+  const l2 = GMIFC.flaechenListe(GM.modelDoc(p, fl, 4, { ...da, bezug: 'boden' }), {}); nah(l2.find(r => r.raum === 'Kind').decke.aussen, 20, 'ausgebautes Dach: Decke ist Dach');
+  for (const r of l) { nah(Object.values(r.boden).reduce((a, b) => a + b, 0), r.flaeche_m2, r.raum + ' Boden vollständig'); nah(Object.values(r.decke).reduce((a, b) => a + b, 0), r.flaeche_m2, r.raum + ' Decke vollständig'); }
+  // Angabe der Bestandsaufnahme geht vor (Boden über Durchfahrt, Decke zu beheiztem Dachraum)
+  const p3 = JSON.parse(JSON.stringify(p)); p3.geschosse[1].raeume[1].boden = { grenzt: 'aussen', bauteilId: '' }; p3.geschosse[2].raeume[0].decke = { grenzt: 'raum', bauteilId: '' };
+  const l3 = GMIFC.flaechenListe(GM.modelDoc(p3, GM.floorsFromBA(p3), 4, da), {}); nah(l3.find(r => r.raum === 'Küche').boden.aussen, l3.find(r => r.raum === 'Küche').flaeche_m2, 'Boden laut Bestandsaufnahme Außenluft'); nah(l3.find(r => r.raum === 'Kind').decke.raum, 20, 'Decke laut Bestandsaufnahme beheizt');
+  const csv = GMIFC.flaechenCSV(GM.modelDoc(p, fl, 4, da), {}); assert.ok(/"Boden an Erdreich m²";"Boden über unbeheizt m²";"Boden über Außenluft m²";"Decke unter unbeheizt m²";"Decke an Außenluft\/Dach m²"/.test(csv.split('\r\n')[0]), 'CSV: Boden/Decke'); }
+console.log('ok  Randfälle: leer, Sonderzeichen, Mini-/Schrägräume, unvollständige Daten, ' + 3 * 6 * 2 * 2 * 2 + ' Dachvarianten, Extremwerte, geänderte Bestandsaufnahme, Angrenzung, Boden/Decke');
