@@ -312,6 +312,10 @@
       if (uf.length < 3 || uo.length < 3) return; const xs = uf.map(q => q[0]), ys = uf.map(q => q[1]), s = 200; let frei = 0;
       for (let x = Math.min(...xs) + s / 2; x < Math.max(...xs); x += s) for (let y = Math.min(...ys) + s / 2; y < Math.max(...ys); y += s) if (GM.inPoly([x, y], uf) && !GM.inPoly([x, y], uo)) frei += s * s;
       if (frei > 2e6) out.push({ lv: 'info', geschoss: f.id, gname: f.name, text: 'Rund ' + Math.round(frei / 1e6) + ' m² ohne ' + (o.name || 'Geschoss') + ' darüber: dort grenzt die Decke an Außenluft (Flachdach oder Terrasse in Raumtool anlegen)', sel: null }); });
+    // Außenwand mit Räumen auf beiden Seiten (z. B. Innenwand mit dem Wandtyp „Außenwand“ gezeichnet): zählt sonst als Außenfläche
+    for (const f of mit) { const rs = GM.roomsWithMeta(f, f.raeume || []), n = new Map(); rs.forEach(r => r.waende.forEach(w => n.set(w, (n.get(w) || 0) + 1)));
+      const innen = f.waende.filter(w => w.ext && !GM.isHilf(w) && n.get(w.id) >= 2);
+      if (innen.length) out.push({ lv: 'warn', geschoss: f.id, gname: f.name, text: (innen.length === 1 ? 'Eine Außenwand liegt' : innen.length + ' Außenwände liegen') + ' zwischen zwei Räumen: Wandtyp auf Innenwand stellen (Auswahl), sonst zählt sie als Außenfläche', sel: { kind: 'wall', id: innen[0].id } }); }
     // ausgebautes Dach: Räume ohne Stehhöhe unter der Dachfläche (z. B. Flachdach oder flaches Dach ohne Kniestock „ab Boden“)
     if (doc.dach && doc.dach.bezug === 'boden') { const DAx = GM.dach(doc, doc.dach); if (DAx) { const ft = fs.find(f => f.id === DAx.geschoss), o = stp[DAx.geschoss] || { dx: 0, dy: 0 };
       if (ft) for (const r of GM.roomsWithMeta(ft, ft.raeume || [])) { const k = r.kontur, xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 200; let mx = 0;
@@ -364,12 +368,13 @@
     const richtung = (nx, ny) => { const az = ((Math.atan2(nx, -ny) * 180 / Math.PI + nord) % 360 + 360) % 360; return RICHT[Math.round(az / 45) % 8]; }; // Plan: y nach unten, Norden oben
     for (const f of fs) { const g = f, N = new Map(g.knoten.map(n => [n.id, n])), rs = GM.roomsWithMeta(g, f.raeume || []), lh = f.lichteHoehe_mm || 2500, o = stp[f.id] || { dx: 0, dy: 0 };
       const ws = g.waende.filter(w => !GM.isHilf(w)).map(w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, L, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; });
+      const zweiseitig = new Map(); rs.forEach(r => r.waende.forEach(w => zweiseitig.set(w, (zweiseitig.get(w) || 0) + 1)));
       for (const r of rs) { const k = r.kontur, c = GM.centroid(k), aw = {}, fe = {}; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
         const m2 = r.meta_hoehe || null, h = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId && x.hoehe_mm) ? (f.raeume.find(x => x.bestandsaufnahmeId === r.bestandsaufnahmeId).hoehe_mm) : lh;
         for (let i = 0; i < k.length; i++) { const p = k[i], q = k[(i + 1) % k.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 50) continue; const d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           let n = [-d[1], d[0]]; if (GM.inPoly([m[0] + n[0] * 60, m[1] + n[1] * 60], k)) n = [-n[0], -n[1]]; // Normale nach außen
           const hit = ws.find(x => Math.abs(x.u[0] * d[1] - x.u[1] * d[0]) < 0.02 && (() => { const pr = GM.segProj(m, [x.a.x, x.a.y], [x.b.x, x.b.y]); return pr.t > -0.01 && pr.t < 1.01 && pr.d <= x.w.t + 30; })());
-          if (!hit || !hit.w.ext) continue; const R = richtung(n[0], n[1]); aw[R] += L * h / 1e6;
+          if (!hit || !hit.w.ext || (zweiseitig.get(hit.w.id) || 0) >= 2) continue; /* Wand zwischen zwei Räumen ist keine Außenfläche */ const R = richtung(n[0], n[1]); aw[R] += L * h / 1e6;
           for (const op of g.oeffnungen.filter(x => x.wand === hit.w.id)) { const cc = op.abstand + op.breite / 2, pm = [hit.a.x + hit.u[0] * cc, hit.a.y + hit.u[1] * cc], pr = GM.segProj(pm, p, q);
             if (pr.t >= 0 && pr.t <= 1 && pr.d <= hit.w.t + 60) fe[R] += op.breite * op.hoehe / 1e6; } }
         // Volumen: Raster 100 mm, Höhe bis Decke bzw. Dachunterseite
