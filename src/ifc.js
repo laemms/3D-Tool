@@ -126,6 +126,7 @@
         els.push(wall);
         const mu = matOf(w.t, 'POSITIVE', -ts); if (!matRel.has(mu)) matRel.set(mu, []); matRel.get(mu).push(wall);
         PS(wall, 'Pset_WallCommon', [['IsExternal', 'IFCBOOLEAN', B(w.ext)], ['LoadBearing', 'IFCBOOLEAN', B(w.ext)]], 'wc|' + f.id + '|' + w.id);
+        if (w.ext) PS(wall, 'Gebaeudemodell', [['Angrenzung', 'IFCLABEL', S(GRENZ[w.grenzt || 'aussen'])]], 'wg|' + f.id + '|' + w.id); // Außenluft, Erdreich, Nachbargebäude, unbeheizt
         for (const o of g.oeffnungen.filter(x => x.wand === w.id)) {
           const tuer = o.typ === 'innentuer' || o.typ === 'aussentuer' || o.typ === 'wohnungstuer' /* Fenstertür als Fenster: Raumtool 3D führt sie dann als Fenster */, wb = Math.min(o.breite / 1000, Math.max(0.2, x1 - x0 - 0.02)), xa = Math.max(x0 + 0.01, Math.min(x1 - wb - 0.01, o.abstand / 1000)) /* im Wandkörper halten: Wandenden sind an Stößen gekürzt */, zb = (o.brh || 0) / 1000, hh = o.hoehe / 1000, key = f.id + '|' + o.id;
           const op = E(`IFCOPENINGELEMENT(${G('op|' + key)},${oh},${S('Öffnung')},$,$,${LP(lp, 0, 0, 0)},${SH(EX([[xa, yS - 0.01], [xa + wb, yS - 0.01], [xa + wb, yO + 0.01], [xa, yO + 0.01]], hh, zb))},$)`);
@@ -351,6 +352,9 @@
     const rp = []; fs.forEach(f => { const rs = GM.roomsWithMeta(f, f.raeume || []), grp = new Map(); rs.forEach(r => { const k = r.beheizt === 'nein' ? 'unbeheizt' : r.temp != null && Number(r.temp) !== 20 ? String(r.temp).replace('.', ',') + ' °C' : null; if (!k) return; if (!grp.has(k)) grp.set(k, []); if (!grp.get(k).includes(r.name)) grp.get(k).push(r.name); });
       for (const [k, ns] of grp) rp.push((f.name || '') + ': ' + ns.join(', ') + ': ' + k); });
     if (rp.length) out.push({ titel: 'Räume: Konditionierung prüfen (Raum-Zonen sind angelegt)', punkte: rp });
+    const ag = []; fs.forEach(f => { const N = new Map(f.knoten.map(n => [n.id, n])), grp = new Map(); f.waende.filter(w => w.ext && w.grenzt && w.grenzt !== 'aussen' && !GM.isHilf(w)).forEach(w => { const a = N.get(w.a), b = N.get(w.b); if (!a || !b) return; const k = { erdreich: 'Erdreich', nachbar: 'Nachbargebäude', unbeheizt: 'unbeheizten Bereich' }[w.grenzt]; grp.set(k, (grp.get(k) || 0) + Math.hypot(b.x - a.x, b.y - a.y)); });
+      for (const [k, L] of grp) ag.push((f.name || f.id) + ': Außenwand an ' + k + ', zusammen ' + m(L) + ' m Wandlänge'); });
+    if (ag.length) out.push({ titel: 'Angrenzung der Außenwände setzen (in der IFC als Eigenschaft „Angrenzung“, Raumtool rechnet sonst gegen Außenluft)', punkte: ag });
     const wl = GM.weListe(doc); if (wl.length) out.push({ titel: 'Wohneinheiten prüfen (' + wl.length + ' WE, kommen als Raum-Zonen in Raumtool an)', punkte: wl.map(w => { const gs = [...new Set(w.raeume.map(r => r.geschoss))]; return w.we + ' (' + w.flaeche_m2.toFixed(2).replace('.', ',') + ' m², ' + gs.join(' + ') + '): ' + w.raeume.map(r => r.name).join(', '); }) });
     if (DA) { const dp = []; if (DA.bezug === 'boden') dp.push('Ausgebautes Dach: „Dicke der Konstruktion“ bei 15 cm lassen, sonst stimmen Dachunterseite und Raumvolumen nicht.');
       const liste = GM.dachFlaechenListe(DA, opts.nord); (DA.fenster || []).forEach((w, i) => { const fl = liste.find(x => x.k === w.flaeche); dp.push('Dachfenster ' + (i + 1) + ': ' + cm(w.breite) + ' × ' + cm(w.hoehe) + ' cm, Unterkante ' + cm(w.unterkante == null ? 1000 : w.unterkante) + ' cm über Rohfußboden, ' + (fl ? 'Dachfläche ' + fl.nr + ' (fällt nach ' + fl.richtung + ', ' + fl.neigung + '°)' : 'Dachfläche ' + (w.flaeche + 1))); });
@@ -362,6 +366,7 @@
      Außenwand und Fenster/Türen nach Himmelsrichtung (8 Richtungen, Bezug Nord aus der Bestandsaufnahme). Außenwand brutto =
      Länge der Raumseite an einer Außenwand × lichte Höhe; netto = brutto − Öffnungen. Zum Gegenprüfen mit Raumtool/H73. */
   const RICHT = ['N', 'NO', 'O', 'SO', 'S', 'SW', 'W', 'NW'];
+  const GRENZ = { aussen: 'Außenluft', erdreich: 'Erdreich', nachbar: 'Nachbargebäude', unbeheizt: 'unbeheizter Bereich' };
   function flaechenListe(doc, opts = {}) {
     const nord = opts.nord || 0, out = [], DA = doc.dach ? GM.dach(doc, doc.dach) : null, fs = doc.geschosse || [];
     const stp = GM.stapeln(fs.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
@@ -369,27 +374,29 @@
     for (const f of fs) { const g = f, N = new Map(g.knoten.map(n => [n.id, n])), rs = GM.roomsWithMeta(g, f.raeume || []), lh = f.lichteHoehe_mm || 2500, o = stp[f.id] || { dx: 0, dy: 0 };
       const ws = g.waende.filter(w => !GM.isHilf(w)).map(w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, L, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; });
       const zweiseitig = new Map(); rs.forEach(r => r.waende.forEach(w => zweiseitig.set(w, (zweiseitig.get(w) || 0) + 1)));
-      for (const r of rs) { const k = r.kontur, c = GM.centroid(k), aw = {}, fe = {}; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
+      for (const r of rs) { const k = r.kontur, c = GM.centroid(k), aw = {}, fe = {}, sonst = { erdreich: 0, nachbar: 0, unbeheizt: 0 }; RICHT.forEach(x => { aw[x] = 0; fe[x] = 0; });
         const m2 = r.meta_hoehe || null, h = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId && x.hoehe_mm) ? (f.raeume.find(x => x.bestandsaufnahmeId === r.bestandsaufnahmeId).hoehe_mm) : lh;
         for (let i = 0; i < k.length; i++) { const p = k[i], q = k[(i + 1) % k.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 50) continue; const d = [(q[0] - p[0]) / L, (q[1] - p[1]) / L], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
           let n = [-d[1], d[0]]; if (GM.inPoly([m[0] + n[0] * 60, m[1] + n[1] * 60], k)) n = [-n[0], -n[1]]; // Normale nach außen
           const hit = ws.find(x => Math.abs(x.u[0] * d[1] - x.u[1] * d[0]) < 0.02 && (() => { const pr = GM.segProj(m, [x.a.x, x.a.y], [x.b.x, x.b.y]); return pr.t > -0.01 && pr.t < 1.01 && pr.d <= x.w.t + 30; })());
-          if (!hit || !hit.w.ext || (zweiseitig.get(hit.w.id) || 0) >= 2) continue; /* Wand zwischen zwei Räumen ist keine Außenfläche */ const R = richtung(n[0], n[1]); aw[R] += L * h / 1e6;
-          for (const op of g.oeffnungen.filter(x => x.wand === hit.w.id)) { const cc = op.abstand + op.breite / 2, pm = [hit.a.x + hit.u[0] * cc, hit.a.y + hit.u[1] * cc], pr = GM.segProj(pm, p, q);
-            if (pr.t >= 0 && pr.t <= 1 && pr.d <= hit.w.t + 60) fe[R] += op.breite * op.hoehe / 1e6; } }
+          if (!hit || !hit.w.ext || (zweiseitig.get(hit.w.id) || 0) >= 2) continue; /* Wand zwischen zwei Räumen ist keine Außenfläche */ const R = richtung(n[0], n[1]);
+          let fo = 0; for (const op of g.oeffnungen.filter(x => x.wand === hit.w.id)) { const cc = op.abstand + op.breite / 2, pm = [hit.a.x + hit.u[0] * cc, hit.a.y + hit.u[1] * cc], pr = GM.segProj(pm, p, q);
+            if (pr.t >= 0 && pr.t <= 1 && pr.d <= hit.w.t + 60) fo += op.breite * op.hoehe / 1e6; }
+          if (hit.w.grenzt && hit.w.grenzt !== 'aussen') { sonst[hit.w.grenzt] += Math.max(0, L * h / 1e6 - fo); continue; } // Erdreich, Nachbargebäude, unbeheizt: eigene Spalten, nicht nach Richtung
+          aw[R] += L * h / 1e6; fe[R] += fo; }
         // Volumen: Raster 100 mm, Höhe bis Decke bzw. Dachunterseite
         const xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 100; let hs = 0, nP = 0; const unter = DA && DA.geschoss === f.id;
         if (unter) for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) { if (!GM.inPoly([x, y], k)) continue;
           hs += Math.max(0, Math.min(h, GM.dachUnten(DA, x + o.dx, y + o.dy) - (f.niveau_mm || 0))); nP++; }
         const A = r.flaeche_m2, Vr = A * (nP ? hs / nP : h) / 1000; // genaue Fläche × mittlere Höhe
         out.push({ geschoss: f.name, raum: r.name, we: r.we || '', nutzung: r.nutzung || '', beheizt: r.beheizt === 'nein' ? 'nein' : 'ja', temp: r.temp, flaeche_m2: A, hoehe_m: h / 1000, volumen_m3: Vr,
-          aussenwand: Object.fromEntries(RICHT.map(x => [x, Math.max(0, aw[x] - fe[x])])), oeffnungen: fe }); } }
+          aussenwand: Object.fromEntries(RICHT.map(x => [x, Math.max(0, aw[x] - fe[x])])), oeffnungen: fe, erdreich_m2: sonst.erdreich, nachbar_m2: sonst.nachbar, unbeheizt_m2: sonst.unbeheizt }); } }
     return out; }
   function flaechenCSV(doc, opts = {}) { const z = v => v == null || v === '' ? '' : typeof v === 'number' ? v.toFixed(2).replace('.', ',') : '"' + String(v).replace(/"/g, '""') + '"';
-    const rows = flaechenListe(doc, opts), kopf = ['Geschoss', 'Raum', 'WE', 'Nutzung', 'beheizt', 'Soll °C', 'Fläche m²', 'lichte Höhe m', 'Volumen m³', ...RICHT.map(x => 'AW netto ' + x + ' m²'), ...RICHT.map(x => 'Fenster/Türen ' + x + ' m²')];
+    const rows = flaechenListe(doc, opts), kopf = ['Geschoss', 'Raum', 'WE', 'Nutzung', 'beheizt', 'Soll °C', 'Fläche m²', 'lichte Höhe m', 'Volumen m³', ...RICHT.map(x => 'AW netto ' + x + ' m²'), ...RICHT.map(x => 'Fenster/Türen ' + x + ' m²'), 'Wand an Erdreich m²', 'Wand an Nachbargebäude m²', 'Wand an unbeheizt m²'];
     const sum = k => rows.reduce((s, r) => s + r[k], 0);
-    return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x])].map(z).join(';')),
-      ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0))].map(z).join(';')].join('\r\n') + '\r\n'; }
+    return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x]), r.erdreich_m2, r.nachbar_m2, r.unbeheizt_m2].map(z).join(';')),
+      ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0)), sum('erdreich_m2'), sum('nachbar_m2'), sum('unbeheizt_m2')].map(z).join(';')].join('\r\n') + '\r\n'; }
   const api = { flaechenListe, flaechenCSV, einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMIFC = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

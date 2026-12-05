@@ -179,10 +179,26 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Abwärtskompatibilität: `fixtures/alt/beispiel_<stand>.json` sind gespeicherte Modelle früherer Stände (ab ade166f), erzeugt mit
   dem jeweiligen Kern; `test/kompat.test.js` lädt sie mit dem aktuellen Stand (eigene Wand bleibt, Dach bleibt, IFC läuft).
 
-### Tests (Stand 30.11.2026)
+### Angrenzung der Außenwände (Dez. 2026)
+
+- Wandsegmente der Bestandsaufnahme mit „Nachbargebäude / fremde Wohnung“ (`grenzt: 'nachbar'`) oder „unbeheizt“ ohne
+  erfassten Nachbarraum wurden bis Dez. 2026 als 11,5-cm-Innenwand übernommen. Jetzt: Außenwand mit Außenwanddicke und
+  `grenzt` (`erdreich`, `nachbar`, `unbeheizt`; Außenluft ohne Feld). Wand-Eigenschaften: Auswahl „Angrenzung“, im Grundriss
+  schraffiert; `setWall` löscht die Angrenzung bei Innenwänden, `mergeNode` verbindet keine Wände verschiedener Angrenzung.
+- IFC: `Pset_WallCommon.IsExternal` bleibt wahr, zusätzlich `Gebaeudemodell.Angrenzung` (Außenluft, Erdreich, Nachbargebäude,
+  unbeheizter Bereich). Raumtool liest das nicht → Nacharbeit-Abschnitt „Angrenzung der Außenwände setzen“ je Geschoss mit Wandlänge.
+- Flächenliste/CSV: Außenwand und Fenster nach Richtung nur für Außenluft; eigene Spalten „Wand an Erdreich / Nachbargebäude /
+  unbeheizt m²“ (netto, ohne Öffnungen).
+- Ältere gespeicherte Modelle: beim Laden wird die Angrenzung einmalig an Außenwänden nachgetragen, die in der frisch
+  erzeugten Fassung angrenzen (`grenztNachtragen`, Geometrie bleibt; Marker `angrenzung: 1` je Geschoss). Ist eine solche Wand
+  im Modell Innenwand, meldet die Prüfung sie („älterer Stand“). Bauerstraße: 3 Wände an unbeheizt nachgetragen.
+- „Grundriss übernehmen“ (Regelgeschoss) nur noch auf leeren Geschossen.
+
+### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,
-  unvollständige Bestandsaufnahme, 144 Dachvarianten, Extremwerte) und Fuzz (`test/fuzz.test.js [schritte] [startwert]`: zufällige
+  unvollständige Bestandsaufnahme, 144 Dachvarianten, Extremwerte, Angrenzung mit Nachtragen), Lint (`test/lint.test.js`:
+  Zeilenkommentare, die Code verschlucken) und Fuzz (`test/fuzz.test.js [schritte] [startwert]`: zufällige
   Folgen aller `edit`-Operationen auf allen Testhäusern; Invarianten: gültiger Graph, Öffnungen im Wandkörper, ganzzahlige Breiten,
   Räume/Prüfung/Flächenliste/Dach/IFC ohne Ausnahme und ohne NaN, IFC mit web-ifc lesbar; `FUZZ_IFC_DIR` schreibt die IFC mit).
   Lauf 30.11.: Startwerte 1–60 mit 600–900 Schritten fehlerfrei.
@@ -190,8 +206,13 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   1440/1024/390 px, kein Überlauf), Leistung, Monkey (`test/monkey_test.py [aktionen] [startwert] [Beispiel|BA_MFH20]`:
   zufällige Klicks, Tasten, Ziehen, Rechtsklick-Befehle, Felder und Knöpfe in allen Reitern; keine Seitenfehler, Modell gültig,
   Rückgängig bis zum Anfang ergibt das Ausgangsmodell; Rückgängig-Speicher 200 Schritte).
+  Barrierefreiheit (`test/a11y_test.py [--dunkel]`, axe-core 4 in `/tmp/nm`: WCAG 2.1 A/AA, Stufen serious/critical, alle
+  Reiter, Auswahl, 3D, Tastenhilfe, ohne Projekte; 05.12. gefunden: Kontrast Akzentgrün und Grauschrift → #077650 / #5f6b66).
+  Firefox/WebKit: Browser hier nicht installierbar (Netz), geprüft wird Chromium (Claude-App, Edge, Chrome).
 - `test/ifc_schema_test.py`: IFC2x3-Schema und WHERE-Regeln mit IfcOpenShell 0.9 (`pip install ifcopenshell`) für 29 Varianten
   plus Geometrie (jeder Körper mit Ausdehnung). `tools/ifc_validieren.py datei.ifc …` für einzelne Dateien.
+  `test/ifc_geometrie_test.py [eigene.json …]`: Raumvolumen aus der IFC-Geometrie gegen die Flächenliste (≤ 0,5 %), keine
+  Überschneidungen von Räumen, Öffnungen im Wandkörper (Ausnahme: Fenster im Kniestock, die Prüfung warnt).
 - Dabei gefunden und behoben: Zwischenspeicher lieferte für das Dach die Eingaben statt des Ergebnisses (Dach-Info, Dachfenster);
   Öffnungen konnten nach Ändern breiter als die Wand werden oder in die Nachbarwand ragen (jetzt nach jeder Änderung in den
   Wandkörper gerückt, Breiten ganzzahlig); Flachdach-Platte ohne Profilrichtung (degeneriert); Halbraum-Ebenen ohne

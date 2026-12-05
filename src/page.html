@@ -10,11 +10,11 @@
 /* Gebäudemodell – minimalistisches Planungswerkzeug
    IDEE: Planblatt. Der Grundriss füllt den ganzen Bildschirm (graues Blatt mit 1-m-Punktraster, Räume weiß, Wände als
    dunkle Poché), alle Bedienelemente schweben ruhig darüber: oben Projekt, Geschoss, Ansicht und Export, links die
-   Werkzeuge, rechts eine Seitenleiste mit Registern. Einzige Akzentfarbe ist das Grün der Marke (#0b8a5f).
+   Werkzeuge, rechts eine Seitenleiste mit Registern. Einzige Akzentfarbe ist das Grün der Marke (#077650, für Kontrast 4,5:1 abgedunkelt).
    SCHRIFT: Plus Jakarta Sans wie im Bestandsaufnahme-Tool, Zahlen tabellarisch. */
 :root{color-scheme:light dark;
-  --paper:light-dark(#eef1ef,#0b100e);--surface:light-dark(#ffffff,#141b18);--ink:light-dark(#18211d,#e8efeb);--mute:light-dark(#66736d,#93a39b);
-  --line:light-dark(#e2e7e4,#232d29);--line2:light-dark(#cdd5d1,#33403a);--accent:light-dark(#0b8a5f,#34d39b);--soft:light-dark(#e2f3ea,#10302a);
+  --paper:light-dark(#eef1ef,#0b100e);--surface:light-dark(#ffffff,#141b18);--ink:light-dark(#18211d,#e8efeb);--mute:light-dark(#5f6b66,#93a39b);
+  --line:light-dark(#e2e7e4,#232d29);--line2:light-dark(#cdd5d1,#33403a);--accent:light-dark(#077650,#34d39b);--soft:light-dark(#e2f3ea,#10302a);
   --wall:light-dark(#1f2a25,#d5e0da);--wallin:light-dark(#8d9993,#6f8079);--room:light-dark(#ffffff,#121a16);--dot:light-dark(#cbd3cf,#26302c);--axis:light-dark(#b9c3be,#3a4842);
   --bad:light-dark(#c0281f,#ff8a80);--warn:light-dark(#a35f00,#f5c46a);--win:light-dark(#2b78c2,#86c0f0);--door:light-dark(#9c6230,#dba86e);--sel:var(--accent);
   --roof:light-dark(#5f6b66,#7d8a84);--w3e:light-dark(#c3cec8,#5d6d65);--w3i:light-dark(#e2e9e5,#43514a);
@@ -364,10 +364,22 @@ function modelDoc() { return GM.modelDoc(st.projects[st.pid], st.floors, MODEL_V
 let memo = {};
 function cached(name, fn) { const k = memo.key || {}; if (k.rev !== st.rev || k.pid !== st.pid || k.floors !== st.floors || k.dach !== st.dach) memo = { key: { rev: st.rev, pid: st.pid, floors: st.floors, dach: st.dach }, wert: {} }; if (!(name in memo.wert)) memo.wert[name] = fn(); return memo.wert[name]; }
 /* Abgleich mit der Bestandsaufnahme: dort erfasste Räume, die im Modell fehlen, und geänderte Raumgeometrie */
-function baAbgleich() { const p = st.projects[st.pid], out = []; if (!p) return out;
+/* Wände an Nachbargebäude/unbeheiztem Bereich laut Bestandsaufnahme (bis Dez. 2026 als 11,5-cm-Innenwand übernommen): einmal je Projektstand berechnet */
+function baRand() { const p = st.projects[st.pid]; if (!p) return {}; if (st.baRand && st.baRand.p === p) return st.baRand.w; let w = {};
+  if ((p.geschosse || []).some(f => (f.raeume || []).some(r => (r.segs || []).some(q => q.grenzt === 'nachbar' || q.grenzt === 'unbeheizt')))) try {
+    GM.floorsFromBA(p).forEach(f => { const N = new Map(f.g.knoten.map(n => [n.id, n])); w[f.id] = f.g.waende.filter(x => x.ext && (x.grenzt === 'nachbar' || x.grenzt === 'unbeheizt')).map(x => ({ a: N.get(x.a), b: N.get(x.b), t: x.t, grenzt: x.grenzt })); }); } catch (e) { w = {}; }
+  st.baRand = { p, w }; return w; }
+function randInnen(f, liste) { const N = new Map(f.g.knoten.map(n => [n.id, n])), ws = f.g.waende.filter(w => !GM.isHilf(w)).map(w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; }), out = [];
+  for (const r of liste) { const L = Math.hypot(r.b.x - r.a.x, r.b.y - r.a.y) || 1, u = [(r.b.x - r.a.x) / L, (r.b.y - r.a.y) / L], m = [(r.a.x + r.b.x) / 2, (r.a.y + r.b.y) / 2];
+    const hits = ws.filter(x => Math.abs(x.u[0] * u[1] - x.u[1] * u[0]) < 0.02 && (() => { const pr = GM.segProj(m, [x.a.x, x.a.y], [x.b.x, x.b.y]); return pr.t > -0.01 && pr.t < 1.01 && pr.d <= (x.w.t + r.t) / 2 + 30; })());
+    if (hits.length && !hits.some(x => x.w.ext)) out.push({ w: hits[0].w, grenzt: r.grenzt }); }
+  return out; }
+function baAbgleich() { const p = st.projects[st.pid], out = []; if (!p) return out; const rand = baRand();
   for (const f of st.floors) { const bf = (p.geschosse || []).find(x => x.id === f.id); if (!bf) continue; const ids = new Set((f.meta || []).map(m => m.bestandsaufnahmeId).filter(Boolean));
     const fehlt = (bf.raeume || []).filter(r => r.id && !ids.has(r.id) && (r.segs || []).length >= 3);
     if (f.geoAlt) out.push({ lv: 'warn', geschoss: f.id, gname: f.name, text: 'Räume in der Bestandsaufnahme geändert: Wände noch nicht übernommen (Reiter Datei: Aus Bestandsaufnahme neu erzeugen, eigene Wandänderungen gehen dabei verloren)', sel: null });
+    const ri = f.geoAlt || !rand[f.id] ? [] : randInnen(f, rand[f.id]);
+    if (ri.length) out.push({ lv: 'warn', geschoss: f.id, gname: f.name, text: (ri.length === 1 ? 'Eine Wand' : ri.length + ' Wände') + ' an ' + (ri.every(x => x.grenzt === 'nachbar') ? 'Nachbargebäude' : ri.every(x => x.grenzt === 'unbeheizt') ? 'unbeheizten Bereich' : 'Nachbargebäude/unbeheizten Bereich') + ' laut Bestandsaufnahme ' + (ri.length === 1 ? 'ist' : 'sind') + ' im Modell Innenwand (älterer Stand): Wand wählen, Typ Außenwand und Angrenzung setzen, oder im Reiter Datei neu erzeugen', sel: { kind: 'wall', id: ri[0].w.id } });
     if (fehlt.length) out.push({ lv: 'warn', geschoss: f.id, gname: f.name, text: (fehlt.length === 1 ? '„' + fehlt[0].name + '“ ist' : fehlt.length + ' Räume (' + fehlt.slice(0, 4).map(r => r.name).join(', ') + (fehlt.length > 4 ? ' …' : '') + ') sind') + ' in der Bestandsaufnahme, aber nicht im Modell: neu erzeugen oder Wände zeichnen', sel: null }); }
   return out; }
 const docC = () => cached('doc', modelDoc), dachC = () => cached('dach', () => GM.dach(docC(), st.dach || {})), pruefC = () => cached('pruef', () => [...baAbgleich(), ...GMIFC.pruefen(docC())]);
@@ -572,12 +584,13 @@ function draw2d() {
   const rooms = GM.roomsWithMeta(g, f.meta), sel = st.sel; let s = '';
   { // Punktraster 1 m (bei kleinem Maßstab 5 m) als Planblatt
     const m = st.vw.k * 1000 >= 14 ? 1000 : 5000, d = m * st.vw.k, ox = ((st.vw.ox % d) + d) % d, oy = ((st.vw.oy % d) + d) % d;
-    s += `<defs><pattern id="raster" width="${d.toFixed(2)}" height="${d.toFixed(2)}" patternUnits="userSpaceOnUse" x="${ox.toFixed(2)}" y="${oy.toFixed(2)}"><circle cx="0" cy="0" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="0" r="1.1" fill="var(--dot)"/><circle cx="0" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/></pattern></defs><rect width="100%" height="100%" fill="url(#raster)"/>`; }
+    s += `<defs><pattern id="raster" width="${d.toFixed(2)}" height="${d.toFixed(2)}" patternUnits="userSpaceOnUse" x="${ox.toFixed(2)}" y="${oy.toFixed(2)}"><circle cx="0" cy="0" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="0" r="1.1" fill="var(--dot)"/><circle cx="0" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/><circle cx="${d.toFixed(2)}" cy="${d.toFixed(2)}" r="1.1" fill="var(--dot)"/></pattern><pattern id="gzh" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="7" stroke="var(--paper)" stroke-width="2"/></pattern></defs><rect width="100%" height="100%" fill="url(#raster)"/>`; }
   rooms.forEach(r => { const on = sel && sel.kind === 'room' && GM.inPoly(sel.mitte, r.kontur); s += `<polygon points="${P(r.kontur)}" fill="${on ? 'var(--soft)' : r.we ? weFarbe(r.we) : 'var(--roomfill, var(--room))'}"/>`; });
   const wallPoly = w => P(quad(N.get(w.a), N.get(w.b), w));
   g.waende.filter(w => !w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wallin)"/>`; });
   g.waende.filter(w => w.ext && !GM.isHilf(w)).forEach(w => { s += `<polygon points="${wallPoly(w)}" fill="var(--wall)"/>`; });
   GM.nodeCaps(g).forEach(c => { s += `<polygon points="${P(c.poly)}" fill="${c.ext ? 'var(--wall)' : 'var(--wallin)'}"/>`; });
+  g.waende.filter(w => w.ext && w.grenzt && !GM.isHilf(w)).forEach(w => { s += `<polygon class="gz" points="${wallPoly(w)}" fill="url(#gzh)"/>`; }); // schraffiert: grenzt an Erdreich, Nachbargebäude oder unbeheizt
   g.oeffnungen.forEach(o => { const w = g.waende.find(x => x.id === o.wand); if (!w) return; const tuer = /tuer/.test(o.typ || ''), on = sel && sel.kind === 'open' && sel.id === o.id; s += `<polygon points="${P(quad(N.get(w.a), N.get(w.b), { t: w.t + 30, ts: (w.ts == null ? w.t / 2 : w.ts) + 15 }, o.abstand, o.abstand + o.breite))}" fill="var(--room)" stroke="${on ? 'var(--sel)' : tuer ? 'var(--door)' : 'var(--win)'}" stroke-width="${on ? 3 : 2}"/>`; });
   if (sel && sel.kind === 'wall') { const w = g.waende.find(x => x.id === sel.id); if (w) s += `<polygon points="${wallPoly(w)}" fill="none" stroke="var(--sel)" stroke-width="3"/>`; }
   if (sel && sel.kind === 'multi') sel.items.forEach(it => { if (it.kind === 'wall') { const w = g.waende.find(x => x.id === it.id); if (w) s += `<polygon points="${wallPoly(w)}" fill="color-mix(in srgb,var(--sel) 22%,transparent)" stroke="var(--sel)" stroke-width="2"/>`; }
@@ -674,8 +687,8 @@ function renderWE() { const box = $('webar'); if (!weModus()) { box.innerHTML = 
     st.redo = []; st.dirty = true; scheduleSave(); refresh(); }; }
 /* Grundriss eines anderen Geschosses übernehmen (Regelgeschoss im Mehrfamilienhaus, Nachzeichnen ohne Raumaufmaß):
    Wände, Öffnungen (als eigene, damit die Bestandsaufnahme sie nicht ersetzt) und Raumnamen; Wohneinheiten werden neu erkannt. */
-function renderKopie() { const box = $('kopie'), f = fl(), andere = st.floors.filter(x => x.id !== st.fid && x.g.waende.some(w => !GM.isHilf(w))); if (!f || !andere.length) { box.innerHTML = ''; return; }
-  box.innerHTML = `<h3 class="sub">Grundriss übernehmen</h3><p class="small">${f.g.waende.length ? 'Ersetzt Wände, Öffnungen und Räume dieses Geschosses.' : 'Dieses Geschoss ist leer.'} Gleiche Lage wie im Quellgeschoss.</p><div class="bar"><select id="k-von" aria-label="Quellgeschoss">${andere.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="btn small" id="k-ok">Übernehmen</button></div>`;
+function renderKopie() { const box = $('kopie'), f = fl(), andere = st.floors.filter(x => x.id !== st.fid && x.g.waende.some(w => !GM.isHilf(w))); if (!f || !andere.length || f.g.waende.some(w => !GM.isHilf(w))) { box.innerHTML = ''; return; } // nur für leere Geschosse: ein gezeichnetes oder aus der Bestandsaufnahme erzeugtes Geschoss wird nicht überschrieben
+  box.innerHTML = `<h3 class="sub">Grundriss übernehmen</h3><p class="small">Dieses Geschoss ist leer. Wände, Öffnungen und Räume eines anderen Geschosses übernehmen, gleiche Lage wie dort.</p><div class="bar"><select id="k-von" aria-label="Quellgeschoss">${andere.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="btn small" id="k-ok">Übernehmen</button></div>`;
   $('k-ok').onclick = async () => { const q = st.floors.find(x => x.id === $('k-von').value); if (!q) return; if (f.g.waende.length && !(await confirmBox('Wände, Öffnungen und Räume von ' + f.name + ' werden durch die von ' + q.name + ' ersetzt.'))) return;
     st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); st.redo = [];
     const g = JSON.parse(JSON.stringify(q.g)); g.oeffnungen = g.oeffnungen.filter(o => !o.geloescht).map(o => { const { quelle, ersetzt, ...r } = o; return { ...r, eigen: true }; });
@@ -702,11 +715,12 @@ function renderProps() {
     if ($('m-ext')) $('m-ext').onchange = e => { if (e.target.value) alle({ ext: e.target.value === '1' }); };
     $('m-del').onclick = loeschenAuswahl; return; }
   if (sel.kind === 'wall') { const w = g.waende.find(x => x.id === sel.id); if (!w) { st.sel = null; return renderProps(); } const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), ts = w.ts == null ? w.t / 2 : w.ts, lage = Math.abs(ts - w.t / 2) < 1 ? 'Wandmitte' : 'Wandkante';
-    el.innerHTML = head(w.ext ? 'Außenwand' : 'Innenwand') + `<div class="grid2"><label class="f">Achslänge m<input id="p-L" inputmode="decimal" value="${nf(L / 1000, 3)}" title="Ändern verschiebt das Wandende"></label><label class="f">Dicke cm<input id="p-t" inputmode="decimal" value="${nf(w.t / 10, 1)}"></label>
-      <label class="f">Typ<select id="p-ext"><option value="1"${w.ext ? ' selected' : ''}>Außenwand</option><option value="0"${!w.ext ? ' selected' : ''}>Innenwand</option></select></label><label class="f">Achse auf<input value="${lage}" disabled></label><label class="f">Parallel verschieben cm<input id="p-mv" inputmode="decimal" placeholder="± cm" title="Positiv: zur grünen Seite (nach rechts in Zeichenrichtung). Auch durch Ziehen der Wand."></label></div>
+    el.innerHTML = head(w.ext ? 'Außenwand' + ({ erdreich: ' an Erdreich', nachbar: ' an Nachbargebäude', unbeheizt: ' an unbeheizt' }[w.grenzt] || '') : 'Innenwand') + `<div class="grid2"><label class="f">Achslänge m<input id="p-L" inputmode="decimal" value="${nf(L / 1000, 3)}" title="Ändern verschiebt das Wandende"></label><label class="f">Dicke cm<input id="p-t" inputmode="decimal" value="${nf(w.t / 10, 1)}"></label>
+      <label class="f">Typ<select id="p-ext"><option value="1"${w.ext ? ' selected' : ''}>Außenwand</option><option value="0"${!w.ext ? ' selected' : ''}>Innenwand</option></select></label>${w.ext ? `<label class="f">Angrenzung<select id="p-gz" title="Woran die Außenwand grenzt; geht als Eigenschaft in die IFC und in die Flächenliste">${[['', 'Außenluft'], ['erdreich', 'Erdreich'], ['nachbar', 'Nachbargebäude'], ['unbeheizt', 'unbeheizter Bereich']].map(([v, t]) => `<option value="${v}"${(w.grenzt || '') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}<label class="f">Achse auf<input value="${lage}" disabled></label><label class="f">Parallel verschieben cm<input id="p-mv" inputmode="decimal" placeholder="± cm" title="Positiv: zur grünen Seite (nach rechts in Zeichenrichtung). Auch durch Ziehen der Wand."></label></div>
       <div class="bar" style="margin-top:8px"><button id="p-flip">Wand auf andere Seite der Achse</button><button id="p-mid">Achse in Wandmitte</button><button class="danger" id="p-del">Wand löschen</button></div>`;
     $('p-t').onchange = e => { const v = num(e.target.value); if (v > 0) change(h => GM.edit.setWall(h, w.id, { t: Math.round(v * 10) })); };
     $('p-ext').onchange = e => change(h => GM.edit.setWall(h, w.id, { ext: e.target.value === '1' }));
+    if ($('p-gz')) $('p-gz').onchange = e => change(h => GM.edit.setWall(h, w.id, { grenzt: e.target.value || undefined }));
     $('p-L').onchange = e => { const v = num(e.target.value); if (!(v > 0.05)) return; const k = v * 1000 / L, mid = null; change(h => GM.edit.moveNode(h, w.b, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k)); selWandBei([a.x + (b.x - a.x) * k / 2, a.y + (b.y - a.y) * k / 2]); refresh(); };
     $('p-mv').onchange = e => { const v = num(e.target.value); if (!v) return; const d = Math.round(v * 10), n = [-(b.y - a.y) / L, (b.x - a.x) / L]; change(h => GM.edit.moveWall(h, w.id, d)); selWandBei([(a.x + b.x) / 2 + n[0] * d, (a.y + b.y) / 2 + n[1] * d]); refresh(); };
     $('p-flip').onclick = () => change(h => GM.edit.flipWall(h, w.id)); $('p-mid').onclick = () => change(h => GM.edit.setWall(h, w.id, { ts: w.t / 2 }));

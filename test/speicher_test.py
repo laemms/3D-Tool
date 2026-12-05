@@ -33,5 +33,7 @@ with sync_playwright() as pw:
     pg.select_option('#k-von', 'og3'); pg.click('#k-ok'); pg.wait_for_timeout(300)
     k = pg.evaluate("(() => { const f = __gm.st.floors.find(x => x.id === 'og4'); return { r: GM.roomsWithMeta(f.g, f.meta).length, eigen: f.g.oeffnungen.every(o => o.eigen), we: new Set(__gm.st.floors.flatMap(x => x.meta.map(m => m.we).filter(Boolean))).size }; })()")
     print('Grundriss übernommen:', k); assert k == {'r': 21, 'eigen': True, 'we': 20}
-    pg.click('#undo'); pg.wait_for_timeout(200); assert pg.evaluate("__gm.st.floors.find(x => x.id === 'og4').g.waende.length") == 0; b.close()
+    assert pg.locator('#k-ok').count() == 0, 'Übernehmen nur auf leeren Geschossen'
+    pg.click('#undo'); pg.wait_for_timeout(200); assert pg.evaluate("__gm.st.floors.find(x => x.id === 'og4').g.waende.length") == 0; assert pg.locator('#k-ok').count() == 1
+    pg.evaluate("__gm.selectFloor('og3')"); pg.wait_for_timeout(200); assert pg.locator('#k-ok').count() == 0, 'kein Überschreiben eines vorhandenen Geschosses'; b.close()
     print('Fehler:', errs + errs2 + errs3); assert not errs and not errs2 and not errs3

@@ -37,4 +37,39 @@ for (const [k, v] of [['neigung', 0], ['neigung', 89], ['ueberTraufe', 0], ['dic
 // 8. Modell gespeichert, Bestandsaufnahme danach geändert (Raum gelöscht, Geschoss gelöscht)
 { const p = require('../fixtures/beispiel.json'), fl = GM.floorsFromBA(p), m = GM.modelDoc(p, fl, 4, null), p2 = JSON.parse(JSON.stringify(p)); p2.geschosse[1].raeume.pop(); p2.geschosse.splice(0, 1);
   const f2 = GM.floorsFromSaved(p2, m); assert.strictEqual(f2.length, 1); GMIFC.pruefen(GM.modelDoc(p2, f2, 4, null)); }
-console.log('ok  Randfälle: leer, Sonderzeichen, Mini-/Schrägräume, unvollständige Daten, ' + 3 * 6 * 2 * 2 * 2 + ' Dachvarianten, Extremwerte, geänderte Bestandsaufnahme');
+// 9. Angrenzung: Doppelhaushälfte (Wand an Nachbargebäude), Kellerwand an Erdreich, Wand an unbeheizten Bereich ohne Nachbarraum
+{ const fen = [{ id: 'f1', typ: 'fenster', b: 1.2, h: 1.3, bruest: 0.9 }];
+  const eg = G('eg', 'EG', [R('r1', 'Wohnen', 0, 0, [[0, 6, 'aussen', fen], [90, 5, 'nachbar'], [180, 6, 'aussen'], [270, 5, 'unbeheizt']])]);
+  const kg = G('kg', 'KG', [R('k1', 'Hobby', 0, 0, [[0, 6, 'erdreich'], [90, 5, 'erdreich'], [180, 6, 'erdreich'], [270, 5, 'erdreich']], { temp: 20 })], { okff: -2.6 });
+  const p = P([kg, eg], { bauteile: [] }), { fl, doc, ifc, csv } = alles(p, null, 'Angrenzung');
+  const w = fl.find(f => f.id === 'eg').g.waende.filter(x => !GM.isHilf(x));
+  assert.strictEqual(w.length, 4, 'Angrenzung: vier Wände'); assert.ok(w.every(x => x.ext), 'Angrenzung: Wand an Nachbargebäude/unbeheizt ist Außenwand (nicht 11,5 cm Innenwand)');
+  assert.deepStrictEqual(w.map(x => x.grenzt || 'aussen').sort(), ['aussen', 'aussen', 'nachbar', 'unbeheizt'], 'Angrenzung bleibt an der Wand');
+  assert.ok(w.every(x => x.t > 200), 'Angrenzung: Wanddicke wie Außenwand');
+  const kw = fl.find(f => f.id === 'kg').g.waende.filter(x => !GM.isHilf(x)); assert.ok(kw.every(x => x.ext && x.grenzt === 'erdreich'), 'Kellerwände an Erdreich');
+  // IFC: IsExternal bleibt wahr, Angrenzung als Eigenschaft
+  assert.ok(/'Angrenzung',\$,IFCLABEL\('Nachbargeb\\X2\\00E4\\X0\\ude'\)/.test(ifc), 'IFC: Angrenzung Nachbargebäude'); assert.ok(/IFCLABEL\('Erdreich'\)/.test(ifc) && /IFCLABEL\('Au\\X2\\00DF\\X0\\enluft'\)/.test(ifc), 'IFC: Erdreich/Außenluft');
+  // Flächenliste: nur Außenluft nach Richtung, Rest in eigenen Spalten
+  const l = GMIFC.flaechenListe(doc, {}), wo = l.find(r => r.raum === 'Wohnen'), hb = l.find(r => r.raum === 'Hobby'), sumAW = r => Object.values(r.aussenwand).reduce((a, b) => a + b, 0) + Object.values(r.oeffnungen).reduce((a, b) => a + b, 0);
+  assert.ok(wo.nachbar_m2 > 10 && wo.unbeheizt_m2 > 10 && wo.erdreich_m2 === 0, 'Flächenliste: Nachbar/unbeheizt ' + wo.nachbar_m2 + '/' + wo.unbeheizt_m2);
+  assert.ok(Math.abs(wo.nachbar_m2 - wo.unbeheizt_m2) < 0.01, 'Flächenliste: gleich lange Wände gleich groß');
+  assert.ok(hb.erdreich_m2 > 40 && sumAW(hb) === 0, 'Flächenliste: Kellerwände nur unter Erdreich, nicht nach Richtung');
+  assert.ok(Object.values(wo.oeffnungen).reduce((a, b) => a + b, 0) > 1.5, 'Flächenliste: Fenster in der Außenluft-Wand');
+  const kopf = csv.split('\r\n')[0]; assert.ok(/Wand an Erdreich m²";"Wand an Nachbargebäude m²";"Wand an unbeheizt m²"/.test(kopf), 'CSV: Spalten Angrenzung');
+  const n = GMIFC.nacharbeit(doc, {}).find(a => /Angrenzung/.test(a.titel)); assert.ok(n && n.punkte.some(x => /Nachbargebäude/.test(x)) && n.punkte.some(x => /Erdreich/.test(x)), 'Nacharbeit: Angrenzung');
+  // Bearbeiten: Angrenzung ändern, zur Innenwand machen löscht sie
+  const g = fl.find(f => f.id === 'eg').g, wn = g.waende.find(x => x.grenzt === 'nachbar');
+  let h = GM.edit.setWall(g, wn.id, { grenzt: 'erdreich' }); assert.strictEqual(h.waende.find(x => x.id === wn.id).grenzt, 'erdreich');
+  h = GM.edit.setWall(h, wn.id, { grenzt: undefined }); assert.ok(!('grenzt' in h.waende.find(x => x.id === wn.id)), 'Außenluft: keine Angrenzung');
+  h = GM.edit.setWall(GM.edit.setWall(g, wn.id, { ext: false }), wn.id, {}); assert.ok(!h.waende.find(x => x.id === wn.id).grenzt, 'Innenwand ohne Angrenzung');
+  assert.ok(!/'Angrenzung'/.test(GMIFC.exportIFC(GM.modelDoc(p, [{ ...fl[1], g: GM.edit.setWall(g, wn.id, { ext: false }) }], 4, null), { zeit: 0 }).split('\n').filter(x => /Nachbargeb/.test(x)).join('')), 'Innenwand: keine Angrenzung in IFC');
+  // Speichern/Laden erhält die Angrenzung
+  const m = GM.modelDoc(p, fl, 4, null), f2 = GM.floorsFromSaved(p, JSON.parse(JSON.stringify(m))); assert.ok(f2.find(f => f.id === 'eg').g.waende.some(x => x.grenzt === 'nachbar'), 'Laden: Angrenzung erhalten');
+  // älterer Stand ohne Angrenzung: wird beim Laden an Außenwänden nachgetragen, Innenwände bleiben; nach dem Speichern nicht noch einmal
+  const alt = JSON.parse(JSON.stringify(m)); alt.geschosse.forEach(g => { delete g.angrenzung; g.waende.forEach(w => delete w.grenzt); });
+  const f3 = GM.floorsFromSaved(p, alt); assert.deepStrictEqual(f3.flatMap(f => f.g.waende.map(w => w.grenzt || '')), f2.flatMap(f => f.g.waende.map(w => w.grenzt || '')), 'Angrenzung nachgetragen');
+  const alt2 = JSON.parse(JSON.stringify(alt)), ew = alt2.geschosse.find(g => g.id === 'eg').waende.find(w => w.id === wn.id); ew.ext = false; ew.t = 115;
+  assert.ok(!GM.floorsFromSaved(p, alt2).find(f => f.id === 'eg').g.waende.find(w => w.id === wn.id).grenzt, 'Innenwand bekommt keine Angrenzung');
+  const neu = JSON.parse(JSON.stringify(m)); neu.geschosse.find(g => g.id === 'eg').waende.find(w => w.id === wn.id).grenzt = undefined;
+  assert.ok(!GM.floorsFromSaved(p, JSON.parse(JSON.stringify(neu))).find(f => f.id === 'eg').g.waende.find(w => w.id === wn.id).grenzt, 'bewusst auf Außenluft gestellt bleibt Außenluft'); }
+console.log('ok  Randfälle: leer, Sonderzeichen, Mini-/Schrägräume, unvollständige Daten, ' + 3 * 6 * 2 * 2 * 2 + ' Dachvarianten, Extremwerte, geänderte Bestandsaufnahme, Angrenzung');

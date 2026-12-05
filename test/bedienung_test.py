@@ -43,4 +43,16 @@ with sync_playwright() as pw:
     # Parallel verschieben per Eingabe
     pg.mouse.click(*scr(w[1], w[2])); pg.fill('#p-mv', '10'); pg.press('#p-mv', 'Enter'); pg.wait_for_timeout(150)
     s2 = G("return JSON.stringify(GM.roomsWithMeta(g, f.meta).map(r => r.flaeche_m2.toFixed(2)).sort())"); assert s2 != s0; print('Verschieben per Eingabe ok')
+    pg.keyboard.press('Control+z'); pg.wait_for_timeout(100)
+    # Angrenzung einer Außenwand: Auswahl im Eigenschaftenfeld, Schraffur im Plan, Innenwand hat keine Auswahl
+    e = G("const w = g.waende.find(w => w.ext && !GM.isHilf(w) && !g.oeffnungen.some(o => o.wand === w.id)), a = N.get(w.a), b = N.get(w.b); return [w.id, (a.x + b.x) / 2, (a.y + b.y) / 2]")
+    pg.keyboard.press('Escape'); pg.mouse.click(*scr(e[1], e[2])); pg.wait_for_timeout(150)
+    assert pg.evaluate("__gm.st.sel && __gm.st.sel.id") == e[0], pg.evaluate("JSON.stringify(__gm.st.sel)")
+    assert pg.locator('#p-gz').count() == 1, 'Angrenzung-Auswahl fehlt'; pg.select_option('#p-gz', 'nachbar'); pg.wait_for_timeout(150)
+    assert G(f"return g.waende.find(w => w.id === {json.dumps(e[0])}).grenzt") == 'nachbar'
+    assert pg.locator('#plan polygon.gz').count() == 1; h = pg.inner_text('#props').split('\n')[0]; print('Angrenzung:', h); assert 'Nachbargebäude' in h
+    pg.select_option('#p-ext', '0'); pg.wait_for_timeout(150); assert pg.locator('#p-gz').count() == 0 and pg.locator('#plan polygon.gz').count() == 0
+    assert G(f"return 'grenzt' in g.waende.find(w => w.id === {json.dumps(e[0])})") is False
+    pg.keyboard.press('Control+z'); pg.wait_for_timeout(150); assert G(f"return g.waende.find(w => w.id === {json.dumps(e[0])}).grenzt") == 'nachbar', 'Rückgängig stellt Angrenzung wieder her'
+    pg.keyboard.press('Control+z'); pg.wait_for_timeout(150); print('Angrenzung ok')
     pg.screenshot(path='/tmp/bedienung.png'); print('Fehler:', errs); assert not errs; b.close()

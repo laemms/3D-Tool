@@ -55,12 +55,12 @@
         const key = n1.id < n2.id ? n1.id + '|' + n2.id : n2.id + '|' + n1.id;
         const old = edges.get(key);
         const ts = s.ts == null ? s.t / 2 : s.ts;
-        if (!old) edges.set(key, { a: n1.id, b: n2.id, t: s.t, ts, ext: !!s.ext, src: [s.src] });
-        else { if (s.t > old.t + 1) { old.t = s.t; old.ts = old.a === n1.id ? ts : s.t - ts; } old.ext = old.ext && !!s.ext; old.src.push(s.src); }
+        if (!old) edges.set(key, { a: n1.id, b: n2.id, t: s.t, ts, ext: !!s.ext, grenzt: s.ext ? s.grenzt : undefined, src: [s.src] });
+        else { if (s.t > old.t + 1) { old.t = s.t; old.ts = old.a === n1.id ? ts : s.t - ts; } old.ext = old.ext && !!s.ext; old.grenzt = old.ext ? old.grenzt || s.grenzt : undefined; old.src.push(s.src); }
       }
     }
     const used = new Set(); for (const e of edges.values()) { used.add(e.a); used.add(e.b); }
-    const walls = [...edges.values()].map((e, i) => ({ id: 'w' + (i + 1), a: e.a, b: e.b, t: Math.round(e.t), ts: Math.round(e.ts * 2) / 2, ext: e.ext, src: e.src }));
+    const walls = [...edges.values()].map((e, i) => Object.assign({ id: 'w' + (i + 1), a: e.a, b: e.b, t: Math.round(e.t), ts: Math.round(e.ts * 2) / 2, ext: e.ext, src: e.src }, e.ext && e.grenzt ? { grenzt: e.grenzt } : {}));
     return { knoten: nodes.filter(n => used.has(n.id)), waende: walls, oeffnungen: [] };
   }
 
@@ -126,7 +126,8 @@
     const PARTS = new Map();
     for (const o of R) o.r.segs.forEach((s, i) => {
       const S = outN(o, i), H = hits(o, i), parts = []; let c = 0;
-      const own = H.length || ext(s) ? { t: extTh(s), ext: true } : { t: s.dicke > 0 ? s.dicke / 100 : iwDef(), ext: false };
+      const rand = s.grenzt === 'nachbar' || s.grenzt === 'unbeheizt', gz = ['erdreich', 'nachbar', 'unbeheizt'].includes(s.grenzt) ? s.grenzt : undefined;
+      const own = H.length || ext(s) || rand ? { t: extTh(s), ext: true, grenzt: gz } : { t: s.dicke > 0 ? s.dicke / 100 : iwDef(), ext: false }; // Angrenzung der Außenseite: Erdreich, Nachbargebäude, unbeheizt (sonst Außenluft)
       // wie wallParts: kleine Lücken zwischen zwei Nachbarräumen (Kreuzung einer Querwand) gehören zur Innenwand
       for (const h of H) { const gp = h.von - c, pv = parts[parts.length - 1];
         if (gp > 0.05) { if (pv && pv.nb && gp <= 0.6) { c = pv.bis = c + gp / 2; } else if (!pv && gp <= 0.3) { /* Anfang: Nachbarabschnitt beginnt am Wandanfang */ } else { parts.push({ von: c, bis: h.von, ...own }); c = h.von; } }
@@ -145,7 +146,7 @@
       o.r.segs.forEach((s, i) => {
         const S = outN(o, i), parts = PARTS.get(o.r.id + ':' + i), sv = [-S.dir[1], S.dir[0]], roomOnS = dot(sv, S.n) < 0;
         // Raumtrennung ohne Wand (Räume liegen direkt aneinander, z. B. offener Übergang): Hilfskante auf der Raumseite
-        for (const pt0 of parts) { const pt = pt0.t <= 0.001 ? Object.assign(pt0, { t: HILF / 1000, offen: true }) : pt0; const ax = pt.offen ? 0 : axOf(o, i, pt); pt.ax = ax; const a = [S.a[0] + S.dir[0] * pt.von + S.n[0] * ax, S.a[1] + S.dir[1] * pt.von + S.n[1] * ax], b = [S.a[0] + S.dir[0] * pt.bis + S.n[0] * ax, S.a[1] + S.dir[1] * pt.bis + S.n[1] * ax]; pieces.push({ a, b, d: S.dir, t: pt.t, ts: roomOnS ? ax : pt.t - ax, ax, ext: pt.ext, src: o.r.id + ':' + i }); }
+        for (const pt0 of parts) { const pt = pt0.t <= 0.001 ? Object.assign(pt0, { t: HILF / 1000, offen: true }) : pt0; const ax = pt.offen ? 0 : axOf(o, i, pt); pt.ax = ax; const a = [S.a[0] + S.dir[0] * pt.von + S.n[0] * ax, S.a[1] + S.dir[1] * pt.von + S.n[1] * ax], b = [S.a[0] + S.dir[0] * pt.bis + S.n[0] * ax, S.a[1] + S.dir[1] * pt.bis + S.n[1] * ax]; pieces.push({ a, b, d: S.dir, t: pt.t, ts: roomOnS ? ax : pt.t - ax, ax, ext: pt.ext, grenzt: pt.ext ? pt.grenzt : undefined, src: o.r.id + ':' + i }); }
         // Öffnungen: Lage auf der Raumseite → Punkt auf der Wandachse
         const list = []; for (const op of s.oeffnungen || []) { const k = Math.max(1, Math.round(op.anz || 1)); for (let j = 0; j < k; j++) list.push(k > 1 ? { ...op, id: op.id + '#' + (j + 1) } : op); }
         // automatisch platzierte Öffnungen: in den längsten passenden Abschnitt (Innentür → Abschnitt mit Nachbar, sonst Außenabschnitt)
@@ -164,7 +165,7 @@
         if (Math.abs(cross(A.d, B.d)) > 1e-3) { const x = lineX(A.a, A.d, B.a, B.d); if (x) { A.b = x; B.a = x; } }
         else if (len(sub(A.b, B.a)) > 0.005) segs.push({ a: A.b.map(v => v * 1000), b: B.a.map(v => v * 1000), t: HILF, ts: HILF / 2, ext: false, src: 'stoss' }); // Achsversatz ohne Wandkörper: beide Wandstücke stoßen dort bündig aneinander
       }
-      pieces.forEach(pc => segs.push({ a: pc.a.map(v => v * 1000), b: pc.b.map(v => v * 1000), t: pc.t * 1000, ts: pc.ts * 1000, ext: pc.ext, src: pc.src }));
+      pieces.forEach(pc => segs.push({ a: pc.a.map(v => v * 1000), b: pc.b.map(v => v * 1000), t: pc.t * 1000, ts: pc.ts * 1000, ext: pc.ext, grenzt: pc.grenzt, src: pc.src }));
       const qi = o.q.slice(0, -1); roomRefs.push({ id: o.r.id, name: o.r.name, nutzung: o.r.nutzung, beheizt: o.r.beheizt, temp: o.r.temp, mitte: centroid(qi).map(v => v * 1000), flaeche_m2: Math.abs(o.sa) });
     }
     const g = buildGraph(segs);
@@ -190,7 +191,7 @@
   const clone = g => JSON.parse(JSON.stringify(g));
   const nodeMap = g => new Map(g.knoten.map(n => [n.id, n]));
   const wallEnds = (g, w, N = nodeMap(g)) => { const a = N.get(w.a), b = N.get(w.b); return [[a.x, a.y], [b.x, b.y]]; };
-  function toSegs(g) { const N = nodeMap(g); return g.waende.map(w => { const [a, b] = wallEnds(g, w, N); return { a, b, t: w.t, ts: w.ts == null ? w.t / 2 : w.ts, ext: !!w.ext, src: w.id }; }); }
+  function toSegs(g) { const N = nodeMap(g); return g.waende.map(w => { const [a, b] = wallEnds(g, w, N); return { a, b, t: w.t, ts: w.ts == null ? w.t / 2 : w.ts, ext: !!w.ext, grenzt: w.grenzt, src: w.id }; }); }
   // Öffnungen als absolute Punkte (Mitte auf der Achse) sichern und nach dem Neuaufbau wieder an Wände hängen
   function openingPoints(g) { const N = nodeMap(g); return (g.oeffnungen || []).map(o => { const w = g.waende.find(x => x.id === o.wand); if (!w) return null; const [a, b] = wallEnds(g, w, N), d = sub(b, a), L = len(d) || 1, c = o.abstand + o.breite / 2; return { o, m: [a[0] + d[0] / L * c, a[1] + d[1] / L * c], dir: [d[0] / L, d[1] / L] }; }).filter(Boolean); }
   function attachOpenings(g, pts) {
@@ -208,7 +209,7 @@
     addWall: (g, a, b, props) => rebuild(g, [...toSegs(g), { a, b, t: props.t, ts: props.ts == null ? props.t / 2 : props.ts, ext: !!props.ext }]),
     deleteWall: (g, id) => rebuild(g, toSegs(g).filter(s => s.src !== id), openingPoints({ ...g, oeffnungen: (g.oeffnungen || []).filter(o => o.wand !== id) })),
     moveNode: (g, id, x, y) => { const h = clone(g), pts = openingPoints(g), n = h.knoten.find(k => k.id === id); if (!n) return g; n.x = Math.round(x); n.y = Math.round(y); return rebuild(h, toSegs(h), pts); },
-    setWall: (g, id, patch) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (!w) return g; const t0 = w.t, side = (w.ts == null ? t0 / 2 : w.ts) / (t0 || 1); Object.assign(w, patch); if (patch.t != null && patch.ts == null) w.ts = Math.round(patch.t * side * 2) / 2; return h; },
+    setWall: (g, id, patch) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (!w) return g; const t0 = w.t, side = (w.ts == null ? t0 / 2 : w.ts) / (t0 || 1); Object.assign(w, patch); if (!w.ext || !['erdreich', 'nachbar', 'unbeheizt'].includes(w.grenzt)) delete w.grenzt; /* Angrenzung nur bei Außenwänden */ if (patch.t != null && patch.ts == null) w.ts = Math.round(patch.t * side * 2) / 2; return h; },
     flipWall: (g, id) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (w) w.ts = w.t - (w.ts == null ? w.t / 2 : w.ts); return h; },
     addOpening: (g, wallId, center, props) => { const h = clone(g), w = h.waende.find(x => x.id === wallId); if (!w) return g; const [a, b] = wallEnds(h, w), L = len(sub(b, a)), breite = Math.round(Math.min(props.breite, L - 20)); if (breite < 200) return g; const id = 'o' + (1 + Math.max(0, ...h.oeffnungen.map(o => +String(o.id).slice(1) || 0))); h.oeffnungen.push({ id, eigen: true, wand: wallId, typ: props.typ, breite, hoehe: props.hoehe, brh: props.brh, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, center - breite / 2))) }); return h; },
     // Wand an der Stelle s (mm ab Wandanfang) teilen: neuer Knoten, beide Teile behalten Dicke, Seite und Öffnungen
@@ -218,9 +219,9 @@
     // Knoten mit genau zwei fluchtenden, gleich dicken Wänden entfernen (Wände zusammenführen)
     mergeNode: (g, nid) => { const ws = g.waende.filter(w => w.a === nid || w.b === nid); if (ws.length !== 2) return g; const N = nodeMap(g), P = id => [N.get(id).x, N.get(id).y];
       const [w1, w2] = ws, o1 = w1.a === nid ? w1.b : w1.a, o2 = w2.a === nid ? w2.b : w2.a, d1 = sub(P(nid), P(o1)), d2 = sub(P(o2), P(nid));
-      if (Math.abs(cross(d1, d2)) > 1e-3 * len(d1) * len(d2) || dot(d1, d2) <= 0 || w1.t !== w2.t || !!w1.ext !== !!w2.ext) return g;
+      if (Math.abs(cross(d1, d2)) > 1e-3 * len(d1) * len(d2) || dot(d1, d2) <= 0 || w1.t !== w2.t || !!w1.ext !== !!w2.ext || (w1.grenzt || '') !== (w2.grenzt || '')) return g;
       const ts1 = w1.ts == null ? w1.t / 2 : w1.ts, ts = w1.b === nid ? ts1 : w1.t - ts1;
-      return rebuild(g, [...toSegs(g).filter(x => x.src !== w1.id && x.src !== w2.id), { a: P(o1), b: P(o2), t: w1.t, ts, ext: !!w1.ext }]); },
+      return rebuild(g, [...toSegs(g).filter(x => x.src !== w1.id && x.src !== w2.id), { a: P(o1), b: P(o2), t: w1.t, ts, ext: !!w1.ext, grenzt: w1.grenzt }]); },
     // Wandende bis zur nächsten Wandachse in Wandrichtung verlängern (freies Ende: Knoten wandert, sonst neues Wandstück)
     extendWall: (g, id, nid) => { const w = g.waende.find(x => x.id === id); if (!w || (w.a !== nid && w.b !== nid)) return g; const N = nodeMap(g), P = k => [N.get(k).x, N.get(k).y];
       const e = P(nid), o = P(w.a === nid ? w.b : w.a), d = sub(e, o), L = len(d), u = [d[0] / L, d[1] / L]; let best = null;
@@ -229,7 +230,7 @@
       if (!best || best > 30000) return g; const q = [Math.round(e[0] + u[0] * best), Math.round(e[1] + u[1] * best)];
       const grad = g.waende.filter(x => x.a === nid || x.b === nid).length;
       if (grad === 1) { const h = clone(g); const n = h.knoten.find(k => k.id === nid); n.x = q[0]; n.y = q[1]; return rebuild(h, toSegs(h), openingPoints(g)); }
-      const ts = w.ts == null ? w.t / 2 : w.ts, gleich = w.b === nid; return rebuild(g, [...toSegs(g), { a: e, b: q, t: w.t, ts: gleich ? ts : w.t - ts, ext: !!w.ext }]); },
+      const ts = w.ts == null ? w.t / 2 : w.ts, gleich = w.b === nid; return rebuild(g, [...toSegs(g), { a: e, b: q, t: w.t, ts: gleich ? ts : w.t - ts, ext: !!w.ext, grenzt: w.grenzt }]); },
     // Wand parallel verschieben (d mm in Richtung der S-Seite-Normalen); angeschlossene Wände ziehen mit, Öffnungen der Wand wandern mit
     moveWall: (g, id, d) => { const w = g.waende.find(x => x.id === id); if (!w || !d) return g; const [a, b] = wallEnds(g, w), u = sub(b, a), L = len(u), n = [-u[1] / L, u[0] / L];
       const h = clone(g); [w.a, w.b].forEach(k => { const m = h.knoten.find(x => x.id === k); m.x = Math.round(m.x + n[0] * d); m.y = Math.round(m.y + n[1] * d); });
@@ -356,10 +357,22 @@
       const meta = r.raeume.map(x => { const q = x.bestandsaufnahme; return { name: q ? q.name : 'Raum', nutzung: q ? q.nutzung || '' : '', temp: q ? q.temp : null, beheizt: q ? q.beheizt : null, bestandsaufnahmeId: q ? q.id : null, mitte: centroid(x.kontur).map(Math.round), soll: q ? q.flaeche_m2 : null }; });
       return { id: f.id, name: f.name || 'Geschoss', h: Math.round((f.geschossHoehe || 2.8) * 1000), g, meta }; });
   }
-  function floorsFromSaved(p, m) {
+  /* Modelle vor Dez. 2026 kennen die Angrenzung nicht: an Außenwände, die in der frisch erzeugten Fassung an Erdreich,
+     Nachbargebäude oder unbeheizt grenzen, wird sie einmalig nachgetragen (Geometrie bleibt). Innenwände bleiben, die Prüfung meldet sie. */
+  function grenztNachtragen(g, h) {
+    const N = new Map(g.knoten.map(n => [n.id, n])), M = new Map(h.knoten.map(n => [n.id, n]));
+    const fr = h.waende.filter(w => w.ext && w.grenzt).map(w => { const a = M.get(w.a), b = M.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return { w, a, b, u: [(b.x - a.x) / L, (b.y - a.y) / L] }; });
+    if (!fr.length) return g; let ch = false;
+    const waende = g.waende.map(w => { if (!w.ext || w.grenzt || isHilf(w)) return w; const a = N.get(w.a), b = N.get(w.b); if (!a || !b) return w;
+      const L = Math.hypot(b.x - a.x, b.y - a.y) || 1, u = [(b.x - a.x) / L, (b.y - a.y) / L], m = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+      const hit = fr.find(x => Math.abs(x.u[0] * u[1] - x.u[1] * u[0]) < 0.02 && (() => { const pr = segProj(m, [x.a.x, x.a.y], [x.b.x, x.b.y]); return pr.t > -0.01 && pr.t < 1.01 && pr.d <= (x.w.t + w.t) / 2 + 30; })());
+      if (!hit) return w; ch = true; return { ...w, grenzt: hit.w.grenzt }; });
+    return ch ? { ...g, waende } : g; }
+  function floorsFromSaved(p, m) { let frisch = null; const RAND = ['erdreich', 'nachbar', 'unbeheizt'];
     return p.geschosse.map(f => { const x = (m.geschosse || []).find(y => y.id === f.id) || { knoten: [], waende: [], oeffnungen: [], raeume: [] };
-      const r = syncFromBA(p, f, { knoten: x.knoten || [], waende: x.waende || [], oeffnungen: x.oeffnungen || [] }, x.raeume || []);
-      return { id: f.id, name: f.name || 'Geschoss', h: x.geschossHoehe_mm || Math.round((f.geschossHoehe || 2.8) * 1000), g: fixOpenings(r.g), meta: r.meta, geoAlt: !!(x.baGeo && x.baGeo !== geoKey(f)) }; });
+      const r = syncFromBA(p, f, { knoten: x.knoten || [], waende: x.waende || [], oeffnungen: x.oeffnungen || [] }, x.raeume || []), geoAlt = !!(x.baGeo && x.baGeo !== geoKey(f)); let g = fixOpenings(r.g);
+      if (!x.angrenzung && !geoAlt && g.waende.length && (f.raeume || []).some(q => (q.segs || []).some(s => RAND.includes(s.grenzt)))) try { frisch = frisch || floorsFromBA(p); const h = frisch.find(y => y.id === f.id); if (h) g = grenztNachtragen(g, h.g); } catch (e) { /* alte Daten: ohne Angrenzung weiter */ }
+      return { id: f.id, name: f.name || 'Geschoss', h: x.geschossHoehe_mm || Math.round((f.geschossHoehe || 2.8) * 1000), g, meta: r.meta, geoAlt }; });
   }
   const metaOf = (r, meta) => ({ name: r.name, nutzung: r.nutzung, temp: r.temp, beheizt: r.beheizt, bestandsaufnahmeId: r.bestandsaufnahmeId, we: r.we || '', mitte: r.mitte, soll: ((meta || []).find(m => m.bestandsaufnahmeId && m.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}).soll ?? null });
   /* Exportdokument: Höhen immer aus der Bestandsaufnahme (Höhenmodell wie Raumtool 3D), Raumhöhe je Raum, sonst lichte Höhe des Geschosses */
@@ -373,7 +386,7 @@
         let lh = h ? mm(h.lh) : bf.hoehe ? mm(bf.hoehe) : null, rd = h ? mm(h.rde) : null, quelle = 'geschoss';
         const hs = raeume.map(r => r.hoehe_mm || lh).filter(v => v > 0);
         if (h && hs.length && hs.every(v => Math.abs(v - hs[0]) <= 5) && Math.abs(hs[0] - lh) > 5) { lh = hs[0]; rd = mm(h.Ge) - mm(h.fb) - lh - mm(h.abh); quelle = 'raeume'; }
-        return { id: f.id, name: f.name, lageFrei: bf.lageFrei || null, baGeo: geoKey(bf), geschossHoehe_mm: h ? mm(h.Ge) : f.h, lichteHoehe_mm: lh, lichteQuelle: quelle, niveau_mm: h ? mm(h.niv) : null, rohdecke_mm: rd, fussboden_mm: h ? mm(h.fb) : null, abhaengung_mm: h ? mm(h.abh) : null,
+        return { id: f.id, name: f.name, lageFrei: bf.lageFrei || null, baGeo: geoKey(bf), angrenzung: 1, geschossHoehe_mm: h ? mm(h.Ge) : f.h, lichteHoehe_mm: lh, lichteQuelle: quelle, niveau_mm: h ? mm(h.niv) : null, rohdecke_mm: rd, fussboden_mm: h ? mm(h.fb) : null, abhaengung_mm: h ? mm(h.abh) : null,
           knoten: f.g.knoten, waende: f.g.waende, oeffnungen: f.g.oeffnungen, raeume }; }) };
   }
 
@@ -591,6 +604,6 @@
     for (const f of doc.geschosse || []) for (const r of roomsWithMeta(f, f.raeume)) { if (!r.we) continue; if (!m.has(r.we)) m.set(r.we, { we: r.we, raeume: [], flaeche_m2: 0 }); const e = m.get(r.we); e.raeume.push({ geschoss: f.name, name: r.name, flaeche_m2: r.flaeche_m2 }); e.flaeche_m2 += r.flaeche_m2; }
     return [...m.values()].sort((a, b) => a.we.localeCompare(b.we, 'de', { numeric: true })); }
 
-  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, inPoly, ptsOf };
+  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, grenztNachtragen, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, inPoly, ptsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GM = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
