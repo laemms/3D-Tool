@@ -292,9 +292,33 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
     Wandkrone → Traufe so hoch, dass auch die flacheren Flächen an der Außenwand die Traufhöhe erreichen.
   - Kleine Versprünge im Umriss (Aufmaß): die Dachteile lagen auf der Mitte der Versprünge, die Traufe bis 9 cm innerhalb der
     Außenwand → Koordinate, an der der Umriss am längsten verläuft (auch fast achsparallele Kanten).
-  - Schräge Ecken: halb bedeckte Rasterzellen zählten nicht zum Haus, dort fehlte das Dach → ab 40 % Flächenanteil.
+  - Schräge Ecken: halb bedeckte Rasterzellen zählten nicht zum Haus, dort fehlte das Dach → ab 40 % Flächenanteil (jetzt 30 %).
 - Test `test/dach_test.js` (in `npm test`): Beispielhaus ohne Befund, 400 Zufallsdächer höchstens 2 % mit Befund (vorher 353 von
   800; jetzt 6 von 400, Restfälle: schräge Ecke ohne eigenes Dachteil, Kleinstnische).
+
+### Mehrteilige Dächer ohne Überschneidung (06.12.2026 nachts)
+
+- Auf den Bildern lagen Dachteile übereinander: Überstände ragten über das Nachbardach, ein Streifen (Pultdach) stand am Giebel des
+  Nachbarn über dessen Dachkante (Hochkante waagrecht in Giebelmitte), Lücken über dem Haus, Splitter (51 Flächenstücke im
+  Beispielhaus). Neu aufgebaut:
+  - Jeder Dachteil hat Zonen: sein Rechteck (Kern), die Verlängerung eines Anbaus in den Nachbarn (bis sein Dach darunter
+    verschwindet, sonst ganz hindurch mit Giebel am anderen Ende) und Überstände nur an Außenseiten. Sichtbar ist je Punkt der
+    höchste Teil, dessen Zone ihn enthält (Hüllfläche, Kehlen und Grate entstehen von selbst).
+  - Schmaler Streifen am Giebel des Nachbarn: eigener Giebel (liegt nie über dem Nachbardach); an Traufe oder Walm:
+    Schleppdach (Dach im Dachgeschoss, auch über dessen Walm weiter) oder flaches Dach auf Traufhöhe (kalter Dachraum).
+    Ragt ein Streifen seitlich über den Nachbarn, bleibt er flach.
+  - Jede Zelle des Umrisses bekommt ein Dachteil (auch kleine Vorsprünge, bis 12 Teile; schräge Ecken ab 30 % Anteil).
+  - Gleiche Ebenen werden zu einer Fläche vereint (Beispielhaus: 8 statt 51), Stacheln und Punkte auf einer Geraden entfallen,
+    die Startecke ist gut bestimmt; IFC und Ansicht nehmen die Normale aus allen Punkten (Newell).
+  - Wände im kalten Dachraum allgemein: an Außenseiten von der Decke bis unter das Dach (Giebel, Kniestock, Hochseite), an
+    Grenzen zwischen Teilen, wo das Dach springt (Giebel über einem niedrigeren Anbau).
+  - Ansicht: Flachdach vor der gleich hohen Deckenplatte (kein Flimmern). IFC: Wand ganz unter einem niedrigeren Dachteil gilt
+    als ganz im Dach (Ecken auf Zonengrenzen gehören zur Zelle).
+- Test `test/dachform_test.js [umrisse] [startwert]` (in `npm test` mit 100): zufällige rechtwinklige Umrisse aus Rasterzellen
+  (`tools/umriss_zufall.js`: L, T, U, Z, Treppen, versetzte Anbauten, schmale Streifen) plus Zufallshäuser und Beispielhaus, alle
+  Formen, Decke und Dachgeschoss: keine Doppellage, sichtbar immer die höchste Fläche, kein Haus ohne Dach, keine Lücke, kein
+  Überstand über dem Haus, jede Stufe über der Dachdicke von einer Wand geschlossen, Flächen eben und einfach. Lauf 06.12.:
+  800 Umrisse (8 560 Dächer) fehlerfrei; `test/dach_test.js` jetzt 1 von 400 (Punkt genau auf einer Gratlinie).
 
 ### Tests (Stand 05.12.2026)
 

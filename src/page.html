@@ -972,7 +972,7 @@ async function draw3d() {
   const t = st.t3; if (t.grp) t.scene.remove(t.grp); const grp = new T.Group(); t.grp = grp;
   const probe = document.createElement('i'); document.body.appendChild(probe); const col = v => { probe.style.color = `var(${v})`; return new T.Color(getComputedStyle(probe).color); };
   const mExt = new T.MeshLambertMaterial({ color: col('--w3e') }), mIn = new T.MeshLambertMaterial({ color: col('--w3i') }), mFl = new T.MeshLambertMaterial({ color: col('--room'), side: T.DoubleSide }), mWin = new T.MeshLambertMaterial({ color: col('--win'), transparent: true, opacity: 0.45 });
-  const mSlab = new T.MeshLambertMaterial({ color: col('--w3i'), transparent: true, opacity: 0.55 }), mRoof = new T.MeshLambertMaterial({ color: col("--roof"), side: T.DoubleSide }); probe.remove();
+  const mSlab = new T.MeshLambertMaterial({ color: col('--w3i'), transparent: true, opacity: 0.55 }), mRoof = new T.MeshLambertMaterial({ color: col("--roof"), side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); /* Flachdach auf der Decke: Dach vor der gleich hohen Deckenplatte (kein Flimmern) */ probe.remove();
   // Haus: alle Geschosse übereinander (wie im IFC), sonst nur das gewählte Geschoss
   const haus = st.view === 'haus', doc = docC(), stp = GM.stapeln(doc.geschosse.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
   const DA = haus ? GM.dach(doc, st.dach) : null;
@@ -1013,13 +1013,14 @@ async function draw3d() {
     g.knoten.forEach(n => { x0 = Math.min(x0, n.x + off.dx); x1 = Math.max(x1, n.x + off.dx); z0 = Math.min(z0, n.y + off.dy); z1 = Math.max(z1, n.y + off.dy); });
   }
   // Dach: ebene Platten aus 3D-Polygonen (Modell: x, y im Plan, z oben → three: x, y oben, z)
-  const plate = (pts, depth, m, inward) => { const P = pts.map(q => new T.Vector3(q[0], q[2], q[1])), O = P[0], X = P[1].clone().sub(O).normalize(); let Nn = X.clone().cross(P[P.length - 1].clone().sub(O)).normalize();
+  const plate = (pts, depth, m, inward, eb) => { const P = pts.map(q => new T.Vector3(q[0], q[2], q[1])), O = P[0], Nw = new T.Vector3(); P.forEach((c0, i) => { const c = c0.clone().sub(O), d = P[(i + 1) % P.length].clone().sub(O); Nw.x += (c.y - d.y) * (c.z + d.z); Nw.y += (c.z - d.z) * (c.x + d.x); Nw.z += (c.x - d.x) * (c.y + d.y); });
+    let Nn = eb ? new T.Vector3(-eb.a, 1, -eb.b).normalize() : Nw.normalize(); if (Nn.lengthSq() < 0.5) Nn = P[1].clone().sub(O).cross(P[P.length - 1].clone().sub(O)).normalize(); const X0 = P[1].clone().sub(O), X = X0.sub(Nn.clone().multiplyScalar(X0.dot(Nn))).normalize(); // Normale nach Newell (gerundete Punkte), X in der Ebene
     if (inward) { if (Nn.dot(inward.clone().sub(O)) < 0) Nn.negate(); } else if (Nn.y < 0) Nn.negate();
     const Y = Nn.clone().cross(X), sh = new T.Shape(P.map(q => { const d = q.clone().sub(O); return new T.Vector2(d.dot(X), d.dot(Y)); }));
     const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false }), m); ms.matrixAutoUpdate = false; ms.matrix.makeBasis(X, Y, Nn).setPosition(inward ? O : O.clone().addScaledVector(Nn, -depth)); grp.add(ms); return { ms, Nn }; };
   // Dach in der Explosion: über die oberste Decke gehoben, jede Dachfläche zu ihrer Seite hin aufgeklappt, Dachfenster heraus, Giebel nach außen
   const hebD = (list.length - 1) * EX.stock + EX.wand + EX.decke + EX.dach, seite = (Nn, s, d) => { const h = Math.hypot(Nn.x, Nn.z); return h > 0.05 ? [Nn.x / h * d * s, hebD, Nn.z / h * d * s] : [0, hebD + d * 0.4, 0]; };
-  if (DA) { DA.flaechen.forEach(q => { const p = plate(q, DA.dicke, mRoof); reg(p.ms, seite(p.Nn, 1, EX.dachSeite)); }); (DA.fenster || []).forEach(w => { const p = plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin); reg(p.ms, seite(p.Nn, 1, EX.dachSeite + EX.fenster / 2)); });
+  if (DA) { DA.flaechen.forEach((q, k) => { const p = plate(q, DA.dicke, mRoof, null, DA.ebenen && DA.ebenen[k]); reg(p.ms, seite(p.Nn, 1, EX.dachSeite)); }); (DA.fenster || []).forEach(w => { const p = plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin); reg(p.ms, seite(p.Nn, 1, EX.dachSeite + EX.fenster / 2)); });
     const all = DA.waende.flatMap(w => w.pts), c = all.length ? new T.Vector3(all.reduce((a, q) => a + q[0], 0) / all.length, 0, all.reduce((a, q) => a + q[1], 0) / all.length) : null;
     DA.waende.forEach(w => { const cc = c.clone(); cc.y = w.pts[0][2]; const p = plate(w.pts, DA.wanddicke, mExt, cc); reg(p.ms, seite(p.Nn, -1, EX.aussen)); }); yTop = Math.max(yTop, DA.firsthoehe); }
   if (x1 < x0) { x0 = z0 = 0; x1 = z1 = 8000; }

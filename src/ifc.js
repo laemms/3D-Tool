@@ -119,17 +119,17 @@
       const plan = l => [1000 * (o[0] + l[0] * u[0] - l[1] * u[1]), -1000 * (o[1] + l[0] * u[1] + l[1] * u[0])], boden = ztop - h * 1000;
       const lin = ([A, Bc, C]) => { const f = l => { const q = plan(l); return A * q[0] + Bc * q[1] + C; }, c0 = f([0, 0]); return [f([1, 0]) - c0, f([0, 1]) - c0, c0]; };
       const zellen = zerlegen(prof, dachLinien(DA).map(lin), 1e-6); // in jeder Zelle ist die Unterseite eine Ebene: Maximum an den Ecken
-      if (zellen.flatMap(eckenUndMitte).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; })) return [null, null, true]; // ganz über der Dachunterseite (Traufe ohne Kniestock)
+      if (zellen.flatMap(Q => eckenUndMitte(Q, 0.002)).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; })) return [null, null, true]; // ganz über der Dachunterseite (Traufe ohne Kniestock)
       const grob = DA.teile && DA.teile.length > 1 ? zerlegen(prof, teilLinien(DA).map(lin), 1e-4, true) : null; // Zellen je Dachteil (Profil nur an den Teilgrenzen geteilt; Splitter unter 1 cm² fallen weg)
       if (!DA.teile || DA.teile.length < 2) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop); return [b, t, false]; }
       const teilVon = Q => { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]), [x, y] = plan(c); let best = null, bz = -Infinity;
-        DA.teile.forEach((T, i) => { if (x < T.fp[0] - 1 || x > T.fp[2] + 1 || y < T.fp[1] - 1 || y > T.fp[3] + 1) return; const z = Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)); if (z > bz) { bz = z; best = i; } }); return best; };
+        DA.teile.forEach((T, i) => { if (!(T.zonen || [T.fp]).some(Q => x >= Q[0] - 1 && x <= Q[2] + 1 && y >= Q[1] - 1 && y <= Q[3] + 1)) return; const z = Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)); if (z > bz) { bz = z; best = i; } }); return best; };
       let tz = grob.map(teilVon);
       { const V = vereinen(grob, tz); grob.splice(0, grob.length, ...V.zellen); tz = V.teil; } // Nachbarzellen desselben Teils zusammenfassen: weniger Teilkörper
       if (tz.every(t => t != null && t === tz[0])) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop, DA.teile[tz[0]].ebenen); return [b, t, false]; }
       /* Zellen ganz unter der Dachunterseite (Traufe ohne Kniestock) weglassen: ein leerer Schnitt wurde in IfcOpenShell zum ganzen Körper.
          Prüfung je Zelle an den Ecken ihrer Teilzellen (dort ist die Unterseite eben) */
-      const leer = Q => zerlegen(Q, dachLinien(DA).map(lin), 1e-6).flatMap(eckenUndMitte).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; });
+      const leer = Q => zerlegen(Q, dachLinien(DA).map(lin), 1e-6).flatMap(Z => eckenUndMitte(Z, 0.002)).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; });
       const items = grob.map((Q, k) => tz[k] != null && leer(Q) ? null : CLIP(EX(ccw(Q), h, 0), fi, o, u, Q.map(plan), ztop, tz[k] == null ? [] : DA.teile[tz[k]].ebenen, true)[0]).filter(Boolean);
       if (!items.length) return [null, null, true];
       return [items.join(','), 'Clipping', false]; };
@@ -225,7 +225,8 @@
         /* Raumtool 3D liest die Plattendicke als „Dicke der Eindeckung“ und legt seine „Dicke der Konstruktion“ (Vorgabe 15 cm) darunter
            (Test 25.11.2026): exportiert wird die Gesamtdicke minus 15 cm, damit die Dachunterseite und die Raumvolumen stimmen */
         const dEx = Math.max(20, DA.dicke - (opts.rtKonstruktion == null ? 150 : opts.rtKonstruktion));
-        if (!prism) DA.flaechen.forEach((q0, k) => { const q = q0.map(toI), e = nrm(sub3(q[1], q[0])); let Z = nrm(crs(e, sub3(q[q.length - 1], q[0]))); if (Z[2] < 0) Z = Z.map(v => -v);
+        if (!prism) DA.flaechen.forEach((q0, k) => { const q = q0.map(toI), qm = q.map(c => sub3(c, q[0])), eb = DA.ebenen && DA.ebenen[k]; /* Normale aus der Dachebene (die Punkte sind auf mm gerundet: aus drei Punkten kippte eine schmale Fläche), sonst nach Newell */
+          let Z = nrm(eb ? [-eb.a, eb.b, 1] : qm.reduce((n, c, i) => { const d = qm[(i + 1) % qm.length]; return [n[0] + (c[1] - d[1]) * (c[2] + d[2]), n[1] + (c[2] - d[2]) * (c[0] + d[0]), n[2] + (c[0] - d[0]) * (c[1] + d[1])]; }, [0, 0, 0])); if (Z[2] < 0) Z = Z.map(v => -v);
           // Profil immer von der Traufe zum First (lokal +Y = bergauf), Ursprung an der linken Traufecke: so liest Raumtool 3D beide Dachseiten gleich
           const up = Math.abs(Z[2]) > 0.9999 ? [0, 1, 0] : nrm(sub3([0, 0, 1], Z.map(v => v * Z[2]))), X = crs(up, Z), /* Flachdach: keine Bergauf-Richtung, Profil nach Plan-y */ o = q.reduce((m, c) => { const d = sub3(c, q[0]); return Math.min(m, dot3(d, X)); }, 0), lo = q.reduce((m, c) => Math.min(m, c[2]), 1e9);
           const O = q.filter(c => Math.abs(c[2] - lo) < 1e-6).reduce((b, c) => (dot3(sub3(c, q[0]), X) < dot3(sub3(b, q[0]), X) ? c : b));
@@ -425,16 +426,22 @@
      In jeder Zelle einer Zerlegung entlang dieser Linien ist die Unterseite eine Ebene: Integral und Maximum werden exakt. */
   function dachLinien(DA, hoehen = []) { const E = DA.teile && DA.teile.length > 1 ? DA.teile.flatMap(T => T.ebenen) : DA.ebenen, L = [];
     for (let i = 0; i < E.length; i++) for (let k = i + 1; k < E.length; k++) { const a = E[i].a - E[k].a, b = E[i].b - E[k].b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push([a, b, (E[i].c - E[i].dz) - (E[k].c - E[k].dz)]); }
-    if (DA.teile && DA.teile.length > 1) DA.teile.forEach(T => L.push([1, 0, -T.fp[0]], [1, 0, -T.fp[2]], [0, 1, -T.fp[1]], [0, 1, -T.fp[3]]));
+    if (DA.teile && DA.teile.length > 1) L.push(...zonenLinien(DA));
     for (const z of hoehen) for (const e of E) if (Math.abs(e.a) + Math.abs(e.b) > 1e-12) L.push([e.a, e.b, e.c - e.dz - z]);
     return L; }
   /* Grenzen zwischen Dachteilen: Grundrisse der Teile und Schnittlinien von Ebenen verschiedener Teile (innerhalb einer Zelle bildet
      immer derselbe Teil die Unterseite) */
   function teilLinien(DA) { const L = [];
     DA.teile.forEach((T, i) => DA.teile.forEach((U, k) => { if (k <= i) return; for (const e of T.ebenen) for (const f of U.ebenen) { const a = e.a - f.a, b = e.b - f.b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push([a, b, (e.c - e.dz) - (f.c - f.dz)]); } }));
-    DA.teile.forEach(T => L.push([1, 0, -T.fp[0]], [1, 0, -T.fp[2]], [0, 1, -T.fp[1]], [0, 1, -T.fp[3]])); return L; }
+    L.push(...zonenLinien(DA)); return L; }
+  // Kanten der Dachzonen (Kerne, Verlängerungen, Überstände) als Linien, ohne Doppelte
+  function zonenLinien(DA) { const xs = new Set(), ys = new Set(); DA.teile.forEach(T => (T.zonen || [T.fp]).forEach(Q => { xs.add(Q[0]); xs.add(Q[2]); ys.add(Q[1]); ys.add(Q[3]); }));
+    return [...[...xs].map(x => [1, 0, -x]), ...[...ys].map(y => [0, 1, -y])]; }
   /* Ecken und Mitte einer Zelle (Mitte: ohne Dachteil darüber ist die Unterseite unendlich hoch, das zeigen die Ecken auf dem Rand nicht) */
-  const eckenUndMitte = Q => [...Q, Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0])];
+  /* Ecken leicht nach innen (d: 2 mm in den Einheiten der Zelle), damit eine Ecke auf der Grenze zweier Dachzonen sicher zur Zelle gehört
+     (dachUnten nimmt auf der Grenze das Maximum beider Zonen: eine Wand ganz unter dem niedrigeren Dach galt sonst als teils frei) */
+  const eckenUndMitte = (Q, d = 2) => { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]);
+    return [...Q.map(q => { const L = Math.hypot(c[0] - q[0], c[1] - q[1]), f = L > 0 ? Math.min(0.25, d / L) : 0; return [q[0] + (c[0] - q[0]) * f, q[1] + (c[1] - q[1]) * f]; }), c]; };
   /* Zellen mit gleichem Dachteil, die eine ganze Kante teilen, zu einem Polygon vereinen (nur wenn es einfach bleibt) */
   function vereinen(zellen, teil) { const Z = zellen.map((Q, k) => ({ Q, t: teil[k] })), gl = (a, b) => Math.abs(a[0] - b[0]) < 1e-7 && Math.abs(a[1] - b[1]) < 1e-7;
     const einfach = M => { for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) if (gl(M[i], M[j])) return false;

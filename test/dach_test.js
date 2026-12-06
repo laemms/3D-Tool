@@ -18,6 +18,6 @@ function befunde(p, fl, form) { const d = { ...GM.dachStandard(p), form, bezug: 
   for (const form of ['sattel', 'walm', 'pult', 'zelt']) { const b = befunde(p, fl, form); assert.deepStrictEqual(b, [], 'Beispielhaus ' + form + ': ' + (b || []).slice(0, 3).join(', ')); } }
 let n = 0, mit = 0; const bsp = [];
 for (let s = 1; s <= ANZ; s++) { const { p, info } = baZufall(s), fl = GM.floorsFromBA(p); fl.forEach(f => { f.g = GMIFC.einruecken(f.g); });
-  for (const form of ['sattel', 'walm', 'pult', 'zelt']) { const b = befunde(p, fl, form); if (!b) continue; n++; if (b.length) { mit++; if (bsp.length < 5) bsp.push('Zufall ' + s + ' ' + info.typ + ' ' + form + ': ' + b.slice(0, 2).join(', ')); } } }
+  for (const form of ['sattel', 'walm', 'pult', 'zelt']) { const b = befunde(p, fl, form); if (!b) continue; n++; if (b.length) { mit++; if (bsp.length < 15) bsp.push('Zufall ' + s + ' ' + info.typ + ' ' + form + ': ' + b.slice(0, 2).join(', ')); } } }
 console.log((mit <= Math.ceil(n * 0.02) ? 'ok  ' : 'FEHLER ') + 'Dach über den Wänden: Beispielhaus ohne Befund, ' + n + ' Zufallsdächer, ' + mit + ' mit Befund (schräge Ecken, Kleinstnischen)' + (bsp.length ? '\n  ' + bsp.join('\n  ') : ''));
 assert.ok(mit <= Math.ceil(n * 0.02), 'zu viele Dächer mit Wänden durchs Dach: ' + mit + ' von ' + n);

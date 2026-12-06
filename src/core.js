@@ -498,18 +498,18 @@
       return g.map((x, i) => (i === 0 ? x[0] : i === g.length - 1 ? x[x.length - 1] : x.reduce((m, v) => (gew.get(v) || 0) > (gew.get(m) || 0) ? v : m, x[0]))); };
     const X = bund(u.map(q => q[0]), 0), Y = bund(u.map(q => q[1]), 1), nx = X.length - 1, ny = Y.length - 1;
     const inPoly = (x, y) => { let c = false; for (let i = 0, j = u.length - 1; i < u.length; j = i++) { const [a, b] = u[i], [e, f] = u[j]; if ((b > y) !== (f > y) && x < (e - a) * (y - b) / (f - b) + a) c = !c; } return c; };
-    // Zelle gehört zum Haus, wenn ihre Mitte drin liegt oder mindestens 40 % ihrer Fläche (schräge Ecke: vorher dort kein Dach über der Wand)
+    // Zelle gehört zum Haus, wenn ihre Mitte drin liegt oder mindestens 30 % ihrer Fläche (schräge Ecke: vorher dort kein Dach über der Wand)
     const anteil = (i, j) => { let P = u.map(q => [q[0], q[1]]); P = halbebene(P, 1, 0, -X[i]); P = halbebene(P, -1, 0, X[i + 1]); P = halbebene(P, 0, 1, -Y[j]); P = halbebene(P, 0, -1, Y[j + 1]);
       let A = 0; for (let k = 0; k < P.length; k++) { const p1 = P[k], p2 = P[(k + 1) % P.length]; A += p1[0] * p2[1] - p2[0] * p1[1]; } return Math.abs(A / 2) / Math.max(1, (X[i + 1] - X[i]) * (Y[j + 1] - Y[j])); };
-    const cell = []; for (let i = 0; i < nx; i++) { cell.push([]); for (let j = 0; j < ny; j++) cell[i].push(inPoly((X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2) || anteil(i, j) >= 0.4 ? 1 : 0); }
+    const cell = []; for (let i = 0; i < nx; i++) { cell.push([]); for (let j = 0; j < ny; j++) cell[i].push(inPoly((X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2) || anteil(i, j) >= 0.3 ? 1 : 0); }
     const teile = [];
-    for (let n = 0; n < 6; n++) { let best = null;
+    for (let n = 0; n < 12; n++) { let best = null;
       for (let i0 = 0; i0 < nx; i0++) for (let j0 = 0; j0 < ny; j0++) for (let i1 = i0; i1 < nx; i1++) { if (!cell[i1][j0]) break; for (let j1 = j0; j1 < ny; j1++) {
         let ok = true; for (let i = i0; i <= i1 && ok; i++) if (cell[i][j1] !== 1) ok = false; if (!ok) break;
         let full = true; for (let i = i0; i <= i1 && full; i++) for (let j = j0; j <= j1; j++) if (cell[i][j] !== 1) { full = false; break; } if (!full) break;
         const w = X[i1 + 1] - X[i0], h = Y[j1 + 1] - Y[j0]; if (!best || w * h > best.A) best = { A: w * h, i0, i1, j0, j1, w, h }; } }
-      // Hauptteil und Anbauten ab 1,5 m Breite und 4 m²; danach auch kleine Vorbauten/Erker (ab 0,5 m, 1 m²) – die bekommen Pult- oder Schleppdach
-      if (!best || (teile.length === 0 ? Math.min(best.w, best.h) < 1500 || best.A < 4e6 : Math.min(best.w, best.h) < 500 || best.A < 1e6)) break;
+      // Hauptteil ab 1,5 m Breite und 4 m²; danach jede übrige Zelle (Vorbauten, Erker, kleine Vorsprünge: Pult-, Schlepp- oder eigenes Dach), sonst Haus ohne Dach
+      if (!best || (teile.length === 0 ? Math.min(best.w, best.h) < 1500 || best.A < 4e6 : best.A < 1e5)) break;
       for (let i = best.i0; i <= best.i1; i++) for (let j = best.j0; j <= best.j1; j++) cell[i][j] = 2;
       teile.push({ x0: X[best.i0], y0: Y[best.j0], x1: X[best.i1 + 1], y1: Y[best.j1 + 1] }); }
     return teile;
@@ -518,6 +518,44 @@
   // konvexes Polygon (2D-Punkte [x,y,...]) an der Halbebene a·x + b·y + c ≥ 0 abschneiden; z wird linear mitgeführt
   function halbebene(poly, a, b, c) { const out = []; poly.forEach((p, i) => { const q = poly[(i + 1) % poly.length], vp = a * p[0] + b * p[1] + c, vq = a * q[0] + b * q[1] + c;
     if (vp >= 0) out.push(p); if ((vp >= 0) !== (vq >= 0)) { const t = vp / (vp - vq); out.push(p.map((v, k) => v + (q[k] - v) * t)); } }); return out; }
+  /* konvexe Stücke derselben Ebene (Grundriss) zu Polygonen vereinen: gemeinsame Kanten fallen weg, T-Stöße werden vorher geteilt.
+     Bleibt ein Loch oder passt etwas nicht zusammen, kommen die Stücke unverändert zurück. */
+  function verschmelzen(qs, tol = 2) {
+    if (qs.length < 2) return qs;
+    const V = [], grid = new Map(), id = (x, y) => { const kx = Math.round(x / tol), ky = Math.round(y / tol);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const i of grid.get((kx + dx) + ',' + (ky + dy)) || []) if (Math.abs(V[i][0] - x) <= tol && Math.abs(V[i][1] - y) <= tol) return i;
+      V.push([x, y]); const k = kx + ',' + ky; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(V.length - 1); return V.length - 1; };
+    const fl = l => l.reduce((s, u, i) => { const v = l[(i + 1) % l.length]; return s + V[u][0] * V[v][1] - V[v][0] * V[u][1]; }, 0) / 2;
+    let ringe = qs.map(q => { const r = q.map(p => id(p[0], p[1])).filter((v, i, a) => v !== a[(i + 1) % a.length]); if (r.length >= 3 && fl(r) < 0) r.reverse(); return r; }).filter(r => r.length >= 3);
+    ringe = ringe.map(r => r.flatMap((u, i) => { const v = r[(i + 1) % r.length], [ax, ay] = V[u], dx = V[v][0] - ax, dy = V[v][1] - ay, L2 = dx * dx + dy * dy; if (L2 < 1e-9) return [u];
+      const ins = []; V.forEach(([x, y], w) => { if (w === u || w === v) return; const s = ((x - ax) * dx + (y - ay) * dy) / L2; if (s <= 1e-9 || s >= 1 - 1e-9) return; const px = ax + s * dx - x, py = ay + s * dy - y; if (px * px + py * py <= tol * tol) ins.push([s, w]); });
+      return [u, ...ins.sort((p, q) => p[0] - q[0]).map(p => p[1])]; }));
+    const kanten = new Map(); ringe.forEach(r => r.forEach((u, i) => { const v = r[(i + 1) % r.length]; if (u === v) return; const k = u + '>' + v, rk = v + '>' + u;
+      if (kanten.has(rk)) { const n = kanten.get(rk) - 1; if (n) kanten.set(rk, n); else kanten.delete(rk); } else kanten.set(k, (kanten.get(k) || 0) + 1); }));
+    const aus = new Map(); for (const [k, n] of kanten) { if (n !== 1) return qs; const [u, v] = k.split('>').map(Number); if (!aus.has(u)) aus.set(u, []); aus.get(u).push(v); }
+    const loops = [];
+    for (;;) { const start = [...aus.keys()].find(u => aus.get(u).length); if (start == null) break;
+      const loop = [start]; let prev = start, cur = aus.get(start).pop(), n = 0;
+      while (cur !== start) { if (++n > 1e5) return qs; loop.push(cur); const c = aus.get(cur); if (!c || !c.length) return qs; let pick = 0;
+        if (c.length > 1) { const back = Math.atan2(V[prev][1] - V[cur][1], V[prev][0] - V[cur][0]); let best = Infinity; // an Berührpunkten: engste Drehung (Schleifen bleiben einfach)
+          c.forEach((w, j) => { let cw = back - Math.atan2(V[w][1] - V[cur][1], V[w][0] - V[cur][0]); while (cw <= 1e-12) cw += 2 * Math.PI; while (cw > 2 * Math.PI) cw -= 2 * Math.PI; if (cw < best) { best = cw; pick = j; } }); }
+        prev = cur; cur = c.splice(pick, 1)[0]; }
+      loops.push(loop); }
+    const echt = loops.filter(l => Math.abs(fl(l)) > 50); if (echt.some(l => fl(l) < 0)) return qs; // Loch: Stücke behalten
+    return echt.map(l => ecke(glatt(l.map(u => [V[u][0], V[u][1]])))).filter(p => p.length >= 3); }
+  /* Polygon (Grundriss) bereinigen: doppelte Punkte, Punkte auf einer Geraden (bis 1 mm) und Stacheln (hin und zurück) entfernen */
+  function glatt(p) { p = p.slice();
+    for (let ch = true; ch && p.length >= 3;) { ch = false;
+      for (let i = 0; i < p.length && p.length >= 3; i++) { const a = p[(i + p.length - 1) % p.length], b = p[i], c = p[(i + 1) % p.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]), ab = Math.hypot(b[0] - a[0], b[1] - a[1]), bc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+        const dist = L > 1e-9 ? Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / L : Math.min(ab, bc);
+        const zurueck = (b[0] - a[0]) * (c[0] - b[0]) + (b[1] - a[1]) * (c[1] - b[1]) < 0 && Math.abs((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])) <= 1 * Math.max(ab, bc);
+        if (ab < 0.5 || dist < 0.2 || zurueck) { p.splice(i, 1); ch = true; i--; } } }
+    return p; }
+  // Startecke mit gut bestimmter Ebene (Winkel nahe 90°, lange Kanten): die ersten Punkte bestimmen in IFC und Ansicht die Normale
+  function ecke(p) { if (p.length < 4) return p; let best = 0, bw = -1;
+    const sin = (o, a, b) => { const u = [a[0] - o[0], a[1] - o[1]], v = [b[0] - o[0], b[1] - o[1]], lu = Math.hypot(...u), lv = Math.hypot(...v); return Math.abs(u[0] * v[1] - u[1] * v[0]) / Math.max(1e-9, lu * lv) * Math.min(lu, lv); }; // Sinus × kürzere Kante: gerundete Punkte bestimmen die Ebene genau
+    p.forEach((b, i) => { const n = p.length, w = Math.min(sin(b, p[(i + 1) % n], p[(i + n - 1) % n]), sin(b, p[(i + 1) % n], p[(i + 2) % n])); if (w > bw) { bw = w; best = i; } }); // (P0, P1, letzter) und (P0, P1, P2)
+    return [...p.slice(best), ...p.slice(0, best)]; }
   const flaecheXY = q => Math.abs(q.reduce((s, p, i) => { const r = q[(i + 1) % q.length]; return s + p[0] * r[1] - r[0] * p[1]; }, 0)) / 2;
   const sauber = q => { let r = q.filter((p, i) => Math.hypot(p[0] - q[(i + 1) % q.length][0], p[1] - q[(i + 1) % q.length][1], p[2] - q[(i + 1) % q.length][2]) > 2);
     r = r.filter((p, i) => { const a = r[(i + r.length - 1) % r.length], b = r[(i + 1) % r.length], cx = (p[1] - a[1]) * (b[2] - a[2]) - (p[2] - a[2]) * (b[1] - a[1]), cy = (p[2] - a[2]) * (b[0] - a[0]) - (p[0] - a[0]) * (b[2] - a[2]), cz = (p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0]);
@@ -547,48 +585,39 @@
           if (oy > bestL && Math.abs(r.x0 - R.x1) < E) { bestL = oy; innen = 'x0'; nb = q; } if (oy > bestL && Math.abs(r.x1 - R.x0) < E) { bestL = oy; innen = 'x1'; nb = q; }
           if (ox > bestL && Math.abs(r.y0 - R.y1) < E) { bestL = ox; innen = 'y0'; nb = q; } if (ox > bestL && Math.abs(r.y1 - R.y0) < E) { bestL = ox; innen = 'y1'; nb = q; } });
         alongX = innen ? innen[0] === 'x' : lx >= ly;
-        // schmaler Streifen am Nachbarn (Vorbau, Abseite): Schleppdach an der Traufseite des Nachbarn, Pultdach an dessen Giebelseite
+        // schmaler Streifen am Nachbarn (Vorbau, Abseite): an Traufe oder Walm des Nachbarn Schlepp- oder Flachdach, an dessen Giebel ein eigener Giebel (beim Bauen entschieden)
         if (innen && d.form !== 'flach') { const proj = innen[0] === 'x' ? lx : ly, along = innen[0] === 'x' ? ly : lx;
           if (proj < 2500 || proj < 0.4 * along) {
-            // Schleppdach, wenn der Nachbar an der Kontaktkante eine zu ihm hin ansteigende Fläche hat (Traufe oder Walm), sonst Pultdach (Giebel)
             const R = nb.r, inw = { x0: [-1, 0], x1: [1, 0], y0: [0, -1], y1: [0, 1] }[innen], mx = innen[0] === 'x' ? [innen === 'x0' ? r.x0 - 100 : r.x1 + 100, (Math.max(r.y0, R.y0) + Math.min(r.y1, R.y1)) / 2] : [(Math.max(r.x0, R.x0) + Math.min(r.x1, R.x1)) / 2, innen === 'y0' ? r.y0 - 100 : r.y1 + 100];
             teile.push({ r, alongX: innen[0] === 'y', kontakt: innen, nb, typ: 'streifen', hoch: innen[1] === '0' ? 'b0' : 'b1', ext: 0, mx, inw }); return; } } }
       teile.push({ r, alongX, innen, nb, ext: 0 }); });
-    // Fläche(n) eines Teils; das innere Ende (am Nachbarn) läuft um ext in den Nachbarn hinein, ohne Überstand, ohne Walm, ohne Giebelwand
-    const bauen = T => { const { r, alongX } = T, P = (a, b, z) => (alongX ? [a, b, z] : [b, a, z]);
+    /* Dach aus Teilen (Rechtecke des Umrisses). Jeder Teil hat Flächen über seinem Rechteck samt Überständen; sichtbar ist je Punkt der höchste
+       Teil, dessen Zone den Punkt enthält. Zonen: das Rechteck (Kern), die Verlängerung eines Anbaus in den Nachbarn und Überstände nur an
+       Außenseiten – kein Überstand ragt über ein anderes Dach, keine Lücke über dem Haus. Sprünge zwischen Teilen schließen Wände. */
+    const zEb = (eb, x, y) => Math.min(...eb.map(e => e.a * x + e.b * y + e.c));
+    const inR = (Q, x, y, tol = 1) => x >= Q[0] - tol && x <= Q[2] + tol && y >= Q[1] - tol && y <= Q[3] + tol;
+    const rh = Q => [[1, 0, -Q[0]], [-1, 0, Q[2]], [0, 1, -Q[1]], [0, -1, Q[3]]]; // Halbebenen eines Rechtecks [x0, y0, x1, y1]
+    const mitZ = (q, e) => q.map(p => [p[0], p[1], e.a * p[0] + e.b * p[1] + e.c]);
+    const bauen = T => { const r = T.r;
+      if (T.typ === 'streifen') { const N = T.nb, pl = N.eb.reduce((m, e) => (e.a * T.mx[0] + e.b * T.mx[1] + e.c < m.a * T.mx[0] + m.b * T.mx[1] + m.c ? e : m)), steigt = pl.a * T.inw[0] + pl.b * T.inw[1] > 0.05;
+        // am Giebel des Nachbarn: eigener Giebel, First senkrecht zur Kontaktkante (liegt nie über dem Nachbardach); sonst Schleppdach (ausgebaut) oder Flach-/Pultdach bis unter das Nachbardach
+        const R = N.r, ax = T.kontakt[0] === 'y', innerhalb = ax ? r.x0 >= R.x0 - E && r.x1 <= R.x1 + E : r.y0 >= R.y0 - E && r.y1 <= R.y1 + E; // ragt der Streifen seitlich über den Nachbarn, läge ein eigener Giebel höher
+        if (!steigt && !N.typ && innerhalb) { T.typ = null; T.innen = T.kontakt; T.alongX = T.kontakt[0] === 'x'; } else T.typ = steigt && d.bezug === 'boden' ? 'schlepp' : 'pult'; }
+      const alongX = T.alongX, P = (a, b, z) => (alongX ? [a, b, z] : [b, a, z]);
       const A0 = alongX ? r.x0 : r.y0, A1 = alongX ? r.x1 : r.y1, B0 = alongX ? r.y0 : r.x0, B1 = alongX ? r.y1 : r.x1, bm = (B0 + B1) / 2;
-      const in0 = T.innen === (alongX ? 'x0' : 'y0'), in1 = T.innen === (alongX ? 'x1' : 'y1'), a0e = in0 ? A0 - T.ext : A0, a1e = in1 ? A1 + T.ext : A1;
-      const o0 = in0 ? 0 : walm ? ut : uo, o1 = in1 ? 0 : walm ? ut : uo, fl = [], wa = [], fp = alongX ? [a0e - o0, B0 - ut, a1e + o1, B1 + ut] : [B0 - ut, a0e - o0, B1 + ut, a1e + o1];
-      const kn = (p0, q0, p1, q1, side) => wa.push(['Kniestock', [P(p0, q0, zb), P(p1, q1, zb), P(p1, q1, ze), P(p0, q0, ze)], side]);
-      if (T.typ === 'streifen') { const pl = T.nb.eb.reduce((m, e) => (e.a * T.mx[0] + e.b * T.mx[1] + e.c < m.a * T.mx[0] + m.b * T.mx[1] + m.c ? e : m));
-        /* kalter Dachraum: Erker/Vorbau bekommt ein Pultdach, Traufe auf Höhe der Geschossdecke, Neigung höchstens bis an das Nachbardach
-           (ein Schleppdach würde unter die Decke reichen). Ausgebautes Dach: Schleppdach (Abseite) an Traufe oder Walm, Pultdach am Giebel. */
-        const proj = T.alongX ? T.r.y1 - T.r.y0 : T.r.x1 - T.r.x0, zN = pl.a * T.mx[0] + pl.b * T.mx[1] + pl.c;
-        if (d.bezug !== 'boden') { T.typ = 'pult'; T.sp = Math.max(0.03, Math.min(t, (zN - ze) / Math.max(proj, 1))); }
-        else T.typ = pl.a * T.inw[0] + pl.b * T.inw[1] > 0.05 ? 'schlepp' : 'pult'; }
-      if (T.typ) { // Streifen: Pult- oder Schleppdach, hohe Seite am Nachbarn, kein Überstand zum Nachbarn hin
-        const hb0 = T.hoch === 'b0', bLo = hb0 ? B1 + ut : B0 - ut, bHi = hb0 ? B0 : B1; let zAt;
-        if (T.typ === 'schlepp') { const N = T.nb, mx = T.mx, pick = N.eb.reduce((m, e) => (e.a * mx[0] + e.b * mx[1] + e.c < m.a * mx[0] + m.b * mx[1] + m.c ? e : m));
-          zAt = (a, b) => { const [x, y] = alongX ? [a, b] : [b, a]; return pick.a * x + pick.b * y + pick.c; }; }
-        else zAt = (a, b) => ze + (hb0 ? B1 - b : b - B0) * (T.sp == null ? t : T.sp);
-        const q = [[A0 - uo, bLo], [A1 + uo, bLo], [A1 + uo, bHi], [A0 - uo, bHi]];
-        fl.push(q.map(([a, b]) => P(a, b, zAt(a, b))));
-        if (d.bezug !== 'boden' && T.typ === 'pult' && ze > zb + 10) kn(A0, hb0 ? B1 : B0, A1, hb0 ? B1 : B0, hb0 ? 'b1' : 'b0');
-        T.fl = fl; T.wa = wa; T.fp = alongX ? [A0 - uo, Math.min(bLo, bHi), A1 + uo, Math.max(bLo, bHi)] : [Math.min(bLo, bHi), A0 - uo, Math.max(bLo, bHi), A1 + uo]; T.eb = fl.map(f => ebeneVon(f, dk)); T.A = [A0, A1, B0, B1]; return; }
-      if (d.form === 'flach') {
-        fl.push([P(A0 - uo, B0 - ut, ze), P(A1 + uo, B0 - ut, ze), P(A1 + uo, B1 + ut, ze), P(A0 - uo, B1 + ut, ze)]);
-        if (d.bezug !== 'boden' && ze > zb + 10) [[A0, B0, A1, B0], [A1, B0, A1, B1], [A1, B1, A0, B1], [A0, B1, A0, B0]].forEach(([p0, q0, p1, q1]) => kn(p0, q0, p1, q1));
-      } else if (d.form === 'pult') {
-        const zAt = b => ze + (b - B0) * t;
-        fl.push([P(a0e - o0, B0 - ut, zAt(B0 - ut)), P(a1e + o1, B0 - ut, zAt(B0 - ut)), P(a1e + o1, B1 + ut, zAt(B1 + ut)), P(a0e - o0, B1 + ut, zAt(B1 + ut))]);
-        if (d.bezug !== 'boden') {
-          if (ze > zb + 10) kn(A0, B0, A1, B0, 'b0');
-          wa.push(['Außenwand Hochseite', [P(A1, B1, zb), P(A0, B1, zb), P(A0, B1, zAt(B1)), P(A1, B1, zAt(B1))], 'b1']);
-          if (!in0) wa.push(['Giebelwand', [P(A0, B1, zb), P(A0, B0, zb), P(A0, B0, ze), P(A0, B1, zAt(B1))]]);
-          if (!in1) wa.push(['Giebelwand', [P(A1, B0, zb), P(A1, B1, zb), P(A1, B1, zAt(B1)), P(A1, B0, ze)]]);
-        }
-      } else if (walm) { /* Walm- und Zeltdach: Traufe ringsum gleich hoch, Überstand Traufe auf allen Seiten; am inneren Ende kein Walm */
-        const a0 = in0 ? a0e : A0 - ut, a1 = in1 ? a1e : A1 + ut, b0 = B0 - ut, b1 = B1 + ut, hb = (b1 - b0) / 2;
+      const k0 = T.innen === (alongX ? 'x0' : 'y0'), k1 = T.innen === (alongX ? 'x1' : 'y1'), a0e = k0 ? A0 - T.ext : A0, a1e = k1 ? A1 + T.ext : A1, in0 = k0 && !T.durch, in1 = k1 && !T.durch;
+      const oA = walm && !T.typ ? ut : uo, fl = [], box = (zAt) => [[a0e - oA, B0 - ut], [a1e + oA, B0 - ut], [a1e + oA, B1 + ut], [a0e - oA, B1 + ut]].map(([a, b]) => P(a, b, zAt(a, b)));
+      if (T.typ === 'schlepp') { // Flächen des Nachbardachs verlängert (auch dessen Walm): je Ebene das Gebiet, in dem sie die tiefste ist
+        const eb = T.nb.eb; eb.forEach((e, k) => { let q = mitZ(box(() => 0), e); eb.forEach((g, m) => { if (m !== k && q.length >= 3) q = halbebene(q, g.a - e.a, g.b - e.b, g.c - e.c + (m < k ? -1e-6 : 0)); }); if (q.length >= 3 && flaecheXY(q) > 1) fl.push(q); }); }
+      else if (T.typ === 'pult') { // Hochkante nirgends über dem Nachbardach (an dessen Traufe also flach auf Traufhöhe)
+        const hb0 = T.hoch === 'b0', N = T.nb.r, bk = hb0 ? B0 : B1, c0 = Math.max(A0, alongX ? N.x0 : N.y0), c1 = Math.min(A1, alongX ? N.x1 : N.y1); let zH = Infinity;
+        for (let s = 0; s <= 20; s++) { const a = c0 + (c1 - c0) * s / 20, [x, y] = alongX ? [a, bk] : [bk, a]; zH = Math.min(zH, zEb(T.nb.eb, x, y)); }
+        const zLo = Math.min(ze, zH), sp = Math.max(0, Math.min(t, (zH - zLo) / Math.max(B1 - B0, 1)));
+        fl.push(box((a, b) => zLo + (hb0 ? B1 - b : b - B0) * sp)); }
+      else if (d.form === 'flach') fl.push(box(() => ze));
+      else if (d.form === 'pult') fl.push(box((a, b) => ze + (b - B0) * t));
+      else if (walm) { /* Walm- und Zeltdach: Traufe ringsum gleich hoch, Überstand Traufe auf allen Seiten; am Kontaktende kein Walm */
+        const a0 = a0e - ut, a1 = a1e + ut, b0 = B0 - ut, b1 = B1 + ut, hb = (b1 - b0) / 2;
         let r0 = in0 ? a0 : a0 + hb, r1 = in1 ? a1 : a1 - hb; const spitze = !in0 && !in1 && (d.form === 'zelt' || r1 - r0 < 10);
         /* Spitze über einem Rechteck: die Flächen der langen Seite sind flacher; die Traufe so hoch, dass auch diese an der Außenwand die
            Traufhöhe erreichen (vorher lag die Dachhaut dort bis 7 cm unter der Wandkrone, die Wand stach durchs Dach) */
@@ -598,48 +627,89 @@
         const L1 = [P(a0, b0, zt), P(a1, b0, zt), P(r1, bm, zp)], L2 = [P(a1, b1, zt), P(a0, b1, zt), P(r0, bm, zp)];
         if (r1 > r0 + 1) { L1.push(P(r0, bm, zp)); L2.push(P(r1, bm, zp)); }
         fl.push(L1, L2); if (!in0) fl.push([P(a0, b1, zt), P(a0, b0, zt), P(r0, bm, zp)]); if (!in1) fl.push([P(a1, b0, zt), P(a1, b1, zt), P(r1, bm, zp)]);
-        if (d.bezug !== 'boden' && ze > zb + 10) { kn(A0, B0, A1, B0, 'b0'); kn(A1, B1, A0, B1, 'b1'); if (!in1) kn(A1, B0, A1, B1, 'a1'); if (!in0) kn(A0, B1, A0, B0, 'a0'); }
       } else { // Satteldach
         const zr = ze + (bm - B0) * t, zt = ze - ut * t;
-        fl.push([P(a0e - o0, B0 - ut, zt), P(a1e + o1, B0 - ut, zt), P(a1e + o1, bm, zr), P(a0e - o0, bm, zr)]);
-        fl.push([P(a0e - o0, B1 + ut, zt), P(a1e + o1, B1 + ut, zt), P(a1e + o1, bm, zr), P(a0e - o0, bm, zr)]);
-        if (d.bezug !== 'boden') {
-          if (ze > zb + 10) { kn(A0, B0, A1, B0, 'b0'); kn(A1, B1, A0, B1, 'b1'); }
-          if (!in0) wa.push(['Giebelwand', [P(A0, B1, zb), P(A0, B0, zb), P(A0, B0, ze), P(A0, bm, zr), P(A0, B1, ze)]]);
-          if (!in1) wa.push(['Giebelwand', [P(A1, B0, zb), P(A1, B1, zb), P(A1, B1, ze), P(A1, bm, zr), P(A1, B0, ze)]]);
-        }
+        fl.push([P(a0e - oA, B0 - ut, zt), P(a1e + oA, B0 - ut, zt), P(a1e + oA, bm, zr), P(a0e - oA, bm, zr)]);
+        fl.push([P(a0e - oA, B1 + ut, zt), P(a1e + oA, B1 + ut, zt), P(a1e + oA, bm, zr), P(a0e - oA, bm, zr)]);
       }
-      T.fl = fl; T.wa = wa; T.fp = fp; T.eb = fl.map(f => ebeneVon(f, dk)); T.A = [A0, A1, B0, B1]; };
-    // Oberfläche eines Teils (Minimum seiner Ebenen) innerhalb seines Fußabdrucks, sonst -Infinity
-    const zTeil = (T, x, y) => (x >= T.fp[0] - 1 && x <= T.fp[2] + 1 && y >= T.fp[1] - 1 && y <= T.fp[3] + 1 ? Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c)) : -Infinity);
-    teile.forEach((T, i) => { bauen(T); if (!T.innen || !T.nb) return;
-      // inneres Ende so weit in den Nachbarn verlängern, bis der Giebel ganz unter dessen Dach verschwindet
-      const N = T.nb.r, depth = T.innen === 'x0' ? N.x1 - N.x0 : T.innen === 'x1' ? N.x1 - N.x0 : N.y1 - N.y0;
-      for (let ext = 0; ext <= depth; ext += 100) { T.ext = ext; bauen(T);
-        const [A0, A1, B0, B1] = T.A, a = T.innen === (T.alongX ? 'x0' : 'y0') ? A0 - ext : A1 + ext, pts = [];
-        for (let k = 0; k <= 20; k++) { const b = B0 + (B1 - B0) * k / 20; pts.push(T.alongX ? [a, b] : [b, a]); }
-        if (pts.every(([x, y]) => { const zo = Math.max(...teile.slice(0, i).map(Q => zTeil(Q, x, y))); return zTeil(T, x, y) <= zo + 1; })) break; } });
-    // sichtbare Teile der Flächen: was unter dem Dach eines anderen Teils liegt, fällt weg (konvexe Differenz)
+      T.fl = fl; T.eb = fl.map(f => ebeneVon(f, dk)); T.A = [A0, A1, B0, B1]; };
+    // Kern je Teil; ein Anbau läuft so weit in den Nachbarn, bis sein Dach unter dessen Dach verschwindet (sonst ganz hindurch, Giebel am anderen Ende)
+    teile.forEach((T, i) => { bauen(T); T.kern = [[T.r.x0, T.r.y0, T.r.x1, T.r.y1]];
+      if (!T.innen || !T.nb || T.typ) return;
+      const N = T.nb.r, ax = T.alongX, k0 = T.innen === (ax ? 'x0' : 'y0'), depth = ax ? N.x1 - N.x0 : N.y1 - N.y0;
+      const lat = ax ? [Math.max(T.r.y0, N.y0), Math.min(T.r.y1, N.y1)] : [Math.max(T.r.x0, N.x0), Math.min(T.r.x1, N.x1)]; if (lat[1] - lat[0] < 10) return;
+      const zK = (x, y) => teile.slice(0, i).reduce((m, Q) => (Q.kern.some(K => inR(K, x, y)) ? Math.max(m, zEb(Q.eb, x, y)) : m), -Infinity), stufen = [];
+      for (let e = 0; e < depth; e += 100) stufen.push(e); stufen.push(depth);
+      let verdeckt = false;
+      for (const ext of stufen) { T.ext = ext; bauen(T); const a = k0 ? T.A[0] - ext : T.A[1] + ext; verdeckt = true;
+        for (let s = 0; s <= 20 && verdeckt; s++) { const b = lat[0] + (lat[1] - lat[0]) * s / 20, [x, y] = ax ? [a, b] : [b, a], zo = zK(x, y); if (zo > -Infinity && zEb(T.eb, x, y) > zo + 1) verdeckt = false; }
+        if (verdeckt) break; }
+      if (!verdeckt) { T.durch = true; T.ext = depth; bauen(T); }
+      if (T.ext > 0) { const a = k0 ? T.A[0] - T.ext : T.A[1] + T.ext, [p, q] = k0 ? [a, T.A[0]] : [T.A[1], a]; T.kern.push(ax ? [p, lat[0], q, lat[1]] : [lat[0], p, lat[1], q]); } });
+    // Außenabschnitte einer Kernseite: dahinter liegt kein Kern (auch keines anderen Teils)
+    const kerne = teile.flatMap(T => T.kern), SI = { x0: 0, y0: 1, x1: 2, y1: 3 };
+    const aussen = (K, s) => { const sax = s[0] === 'x', p = K[SI[s]] + (s[1] === '0' ? -3 : 3); let frei = [[sax ? K[1] : K[0], sax ? K[3] : K[2]]];
+      kerne.forEach(Q => { if (Q === K) return; const [q0, q1, c0, c1] = sax ? [Q[1], Q[3], Q[0], Q[2]] : [Q[0], Q[2], Q[1], Q[3]]; if (p <= c0 || p >= c1) return;
+        frei = frei.flatMap(([u, v]) => [[u, Math.min(v, q0)], [Math.max(u, q1), v]].filter(([a, b]) => b - a > 1)); });
+      return frei; };
+    const minus = (Q, K) => { if (K[0] >= Q[2] || K[2] <= Q[0] || K[1] >= Q[3] || K[3] <= Q[1]) return [Q]; const out = [], y0 = Math.max(Q[1], K[1]), y1 = Math.min(Q[3], K[3]);
+      if (K[1] > Q[1]) out.push([Q[0], Q[1], Q[2], K[1]]); if (K[3] < Q[3]) out.push([Q[0], K[3], Q[2], Q[3]]); if (K[0] > Q[0]) out.push([Q[0], y0, K[0], y1]); if (K[2] < Q[2]) out.push([K[2], y0, Q[2], y1]);
+      return out.filter(S => S[2] - S[0] > 1 && S[3] - S[1] > 1); };
+    teile.forEach(T => { const ax = T.alongX, oA = walm && !T.typ ? ut : uo, st = [];
+      const seiten = K => (ax ? [['y0', ut, 1], ['y1', ut, 1], ['x0', oA, 0], ['x1', oA, 0]] : [['x0', ut, 1], ['x1', ut, 1], ['y0', oA, 0], ['y1', oA, 0]]);
+      T.kern.forEach((K, ki) => { const frei = {}; seiten(K).forEach(([s]) => { frei[s] = aussen(K, s); });
+        seiten(K).forEach(([s, o, lang]) => { if (o < 1) return; const sax = s[0] === 'x', c = K[SI[s]], dir = s[1] === '0' ? -1 : 1, lo = sax ? K[1] : K[0], hi = sax ? K[3] : K[2];
+          if (ki > 0 && (lang || !T.durch || s !== T.innen)) return; // Verlängerung: Überstand nur am freien Ende (ganz hindurch)
+          frei[s].forEach(([u0, u1]) => { let v0 = u0, v1 = u1;
+            if (lang) { const [e0, e1] = sax ? ['y0', 'y1'] : ['x0', 'x1'], fr = (e, pos) => frei[e].some(([a, b]) => pos >= a - 1 && pos <= b + 1); // Traufseite: an äußeren Ecken um den Überstand der Stirnseite weiter
+              if (Math.abs(u0 - lo) < 1 && fr(e0, c)) v0 = lo - oA; if (Math.abs(u1 - hi) < 1 && fr(e1, c)) v1 = hi + oA; }
+            const w0 = Math.min(c, c + dir * o), w1 = Math.max(c, c + dir * o); st.push(sax ? [w0, v0, w1, v1] : [v0, w0, v1, w1]); }); }); });
+      // Überstände: nicht in Kerne hinein, untereinander ohne Überlappung (sonst doppelte Stücke)
+      let Z = []; st.forEach(S => { let pz = [S]; kerne.forEach(K => { pz = pz.flatMap(Q => minus(Q, K)); }); Z.forEach(Y => { pz = pz.flatMap(Q => minus(Q, Y)); }); Z.push(...pz); });
+      T.zonen = [...T.kern, ...Z]; });
+    // sichtbare Teile der Flächen: je Fläche die Zonen ihres Teils, ohne was unter dem Dach eines anderen Teils liegt (konvexe Differenz); gleiche Ebenen werden vereint
+    const roh = [], bbox = q => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; q.forEach(p => { x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); }); return [x0, y0, x1, y1]; };
+    teile.forEach((T, i) => T.fl.forEach((f, k) => { const e = T.eb[k]; let st = [];
+      if (teile.length === 1) st = [f];
+      else T.zonen.forEach(Z => { let q = f; for (const h of rh(Z)) { if (q.length < 3) break; q = halbebene(q, ...h); } if (q.length >= 3 && flaecheXY(q) > 1) st.push(q); });
+      teile.forEach((Q, j) => { if (j === i) return; const eps = j < i ? 0.01 : -0.01;
+        Q.zonen.forEach(Z => { if (!st.length) return; const hs = [...rh(Z), ...Q.eb.map(g => [g.a - e.a, g.b - e.b, g.c - e.c + eps])];
+          st = st.flatMap(p => { const b = bbox(p); if (b[0] >= Z[2] || b[2] <= Z[0] || b[1] >= Z[3] || b[3] <= Z[1]) return [p];
+            const neu = []; let rest = p; for (const [a, bb, c] of hs) { const aus = halbebene(rest, -a, -bb, -c); if (aus.length >= 3 && flaecheXY(aus) > 1) neu.push(aus); rest = halbebene(rest, a, bb, c); if (rest.length < 3) break; } return neu; }); }); });
+      st.forEach(q => roh.push({ e, q })); }));
+    const gruppen = []; roh.forEach(({ e, q }) => { let G = gruppen.find(H => Math.abs(H.e.a - e.a) < 1e-7 && Math.abs(H.e.b - e.b) < 1e-7 && Math.abs(H.e.c - e.c) < 0.5); if (!G) gruppen.push(G = { e, qs: [] }); G.qs.push(q); });
     const flaechen = [], ebenen = [];
-    teile.forEach((T, i) => T.fl.forEach((f, k) => { const e = T.eb[k]; let stuecke = [f];
-      if (T.innen && T.nb) { // Verlängerung im Nachbarn: seitlich auf dessen Fußabdruck begrenzen (sonst Streifen neben dessen Ortgang)
-        const r = T.r, fp = T.nb.fp, g = { x0: [1, 0, -r.x0], x1: [-1, 0, r.x1], y0: [0, 1, -r.y0], y1: [0, -1, r.y1] }[T.innen], aussen = halbebene(f, ...g), innen0 = halbebene(f, -g[0], -g[1], -g[2]);
-        let innen = innen0; [[1, 0, -fp[0]], [-1, 0, fp[2]], [0, 1, -fp[1]], [0, -1, fp[3]]].forEach(h => { if (innen.length >= 3) innen = halbebene(innen, ...h); });
-        stuecke = [aussen, innen].filter(q => q.length >= 3 && flaecheXY(q) > 1e4); }
-      teile.forEach((Q, j) => { if (j === i) return; const eps = j < i ? 1 : -1, hs = [[1, 0, -Q.fp[0]], [-1, 0, Q.fp[2]], [0, 1, -Q.fp[1]], [0, -1, Q.fp[3]], ...Q.eb.map(g => [g.a - e.a, g.b - e.b, g.c - e.c + eps])];
-        const neu = []; stuecke.forEach(p => { let rest = p; for (const [a, b, c] of hs) { const aus = halbebene(rest, -a, -b, -c); if (aus.length >= 3 && flaecheXY(aus) > 1e4) neu.push(aus); rest = halbebene(rest, a, b, c); if (rest.length < 3) break; } });
-        stuecke = neu; });
-      stuecke.map(sauber).filter(q => q.length >= 3 && flaecheXY(q) > 5e4).forEach(q => { flaechen.push(q); ebenen.push(e); }); }));
-    // Wände: Kniestock nur außen (Spannen anderer Teile abziehen), Giebel nur an äußeren Enden; Oberkante an der Dachunterseite
-    const dz = d.form === 'flach' ? dk : dk / Math.cos(Math.atan(t)), waende = [];
-    teile.forEach((T, i) => T.wa.forEach(([name, f]) => {
-      if (name !== 'Kniestock' || teile.length < 2) { waende.push([name, f]); return; }
-      const ax = Math.abs(f[0][1] - f[1][1]) < 1 ? 0 : 1, c = f[0][1 - ax], lo = Math.min(f[0][ax], f[1][ax]), hi = Math.max(f[0][ax], f[1][ax]); let iv = [[lo, hi]];
-      teile.forEach((Q, j) => { if (j === i) return; const R = Q.r, [q0, q1, c0, c1] = ax === 0 ? [R.x0, R.x1, R.y0, R.y1] : [R.y0, R.y1, R.x0, R.x1]; if (c < c0 - E || c > c1 + E) return;
-        iv = iv.flatMap(([s, e2]) => [[s, Math.min(e2, q0)], [Math.max(s, q1), e2]].filter(([p, q]) => q - p > 100)); });
-      iv.forEach(([s, e2]) => { const pt = (v, z) => (ax === 0 ? [v, c, z] : [c, v, z]); waende.push([name, [pt(s, zb), pt(e2, zb), pt(e2, ze), pt(s, ze)]]); }); }));
+    gruppen.forEach(G => verschmelzen(G.qs).forEach(q => { const p = G.qs.length === 1 ? q : mitZ(ecke(glatt(q)), G.e); if (p.length >= 3 && flaecheXY(p) > 100) { flaechen.push(p); ebenen.push(G.e); } }));
+    /* Wände im kalten Dachraum (Dach auf der Decke): an Außenseiten der Kerne von der Decke bis unter das Dach (Giebel, Kniestock, Hochseite),
+       an Grenzen zwischen Teilen, wo das Dach springt (Giebel über einem niedrigeren Anbau) */
+    const waende = [];
+    if (d.bezug !== 'boden') {
+      const deckt = (T, x, y) => T.zonen.some(Z => inR(Z, x, y, 0.01)), alleEb = teile.flatMap(T => T.eb);
+      const oben = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, zEb(T.eb, x, y)) : m), -Infinity);
+      const unten = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c - e.dz))) : m), -Infinity);
+      teile.forEach(T => { const reihe = T.alongX ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
+        T.kern.forEach(K => reihe.forEach(s => { const sax = s[0] === 'x', c = K[SI[s]], dir = s[1] === '0' ? -1 : 1, lo = sax ? K[1] : K[0], hi = sax ? K[3] : K[2], pt = (u, off) => (sax ? [c + dir * off, u] : [u, c + dir * off]);
+          const frei = aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p && u < q), us = new Set([lo + 0.5, hi - 0.5]);
+          frei.forEach(([p, q]) => [p, q].forEach(u => { us.add(u - 0.5); us.add(u + 0.5); }));
+          for (let p = 0; p < alleEb.length; p++) for (let q = p + 1; q < alleEb.length; q++) { const F = alleEb[p], G = alleEb[q];
+            for (const dc of [F.c - G.c, (F.c - F.dz) - (G.c - G.dz), F.c - F.dz - G.c, F.c - G.c + G.dz]) { const da = F.a - G.a, db = F.b - G.b, u = sax ? (Math.abs(db) > 1e-12 ? -(da * c + dc) / db : NaN) : (Math.abs(da) > 1e-12 ? -(db * c + dc) / da : NaN); if (u > lo && u < hi) us.add(u); } }
+          teile.forEach(Q => Q.zonen.forEach(Z => [sax ? Z[1] : Z[0], sax ? Z[3] : Z[2]].forEach(u => { if (u > lo + 1 && u < hi - 1) { us.add(u - 0.5); us.add(u + 0.5); } })));
+          // je Abschnitt zwischen Stützstellen linear: außen ganz, innen nur, wo die Unterseite dieses Teils über dem Dach dahinter liegt; nur über der Decke
+          const prof = [...us].filter(u => u >= lo && u <= hi).sort((p, q) => p - q).map(u => { const [xi, yi] = pt(u, -2), [xo, yo] = pt(u, 2), un = unten(xi, yi); return { u, un, g: Math.max(-1e6, Math.min(1e6, un - oben(xo, yo))) }; }), stk = []; // außen ohne Dach dahinter: g begrenzt (sonst ∞/∞)
+          for (let k = 1; k < prof.length; k++) { const p = prof[k - 1], q = prof[k], L = q.u - p.u; if (L < 1e-6 || p.un === -Infinity || q.un === -Infinity) continue;
+            const ab = (f0, f1) => (f0 > 0 && f1 > 0 ? [0, 1] : f0 <= 0 && f1 <= 0 ? null : f0 > 0 ? [0, f0 / (f0 - f1)] : [f0 / (f0 - f1), 1]);
+            let w = istAussen((p.u + q.u) / 2) ? [0, 1] : ab(p.g, q.g); if (!w) continue;
+            const v = ab(p.un - zb, q.un - zb); if (!v) continue; w = [Math.max(w[0], v[0]), Math.min(w[1], v[1])]; if (w[1] - w[0] < 1e-9) continue;
+            stk.push(w.map(f => [p.u + L * f, p.un + (q.un - p.un) * f])); }
+          const runs = []; stk.forEach(([A, B]) => { const r = runs[runs.length - 1]; if (r && Math.abs(r[r.length - 1][0] - A[0]) < 1e-6) r.push(B); else runs.push([A, B]); });
+          runs.forEach(run => { const top = []; // Punkte auf einer Geraden weglassen (Abstand zur Geraden durch die behaltenen Nachbarn unter 0,5 mm)
+            run.forEach(q => { while (top.length >= 2) { const a = top[top.length - 2], b = top[top.length - 1], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L > 1e-9 && Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L >= 0.5) break; top.pop(); } top.push(q); });
+            if (top[top.length - 1][0] - top[0][0] < 10) return; const zs = top.map(q => q[1]); if (Math.max(...zs) <= zb + 10) return;
+            const pts = [[...pt(top[0][0], 0), zb], [...pt(top[top.length - 1][0], 0), zb], ...top.slice().reverse().map(([u, z]) => [...pt(u, 0), z])]
+              .filter((q, i, a) => { const r = a[(i + 1) % a.length]; return Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]) > 1; });
+            if (pts.length >= 3) waende.push({ name: Math.max(...zs) - Math.min(...zs) >= 5 ? 'Giebelwand' : Math.max(...zs) < ze ? 'Kniestock' : 'Außenwand Hochseite', pts }); }); })); }); }
     const R = q => q.map(v => Math.round(v));
-    const wl = waende.map(([name, f]) => { const g = f.map(q => (q[2] > zb + 1 ? [q[0], q[1], Math.max(zb, q[2] - dz)] : q)).filter((q, i, a) => { const r = a[(i + 1) % a.length]; return Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]) > 1; }); return { name, pts: g }; }).filter(w => w.pts.length >= 3 && w.pts.some(q => q[2] > zb + 1));
+    const wl = waende;
     /* Dachflächenfenster: auf Fläche k, Mitte längs der Traufe (ab erster Traufecke), Unterkante über Rohfußboden des obersten
        Geschosses (an der Dachunterseite gemessen), Breite × Höhe (Höhe entlang der Schräge) */
     const fenster = d.form === 'flach' ? [] : (d.fenster || []).map((w, i) => { const k = w.flaeche | 0, q = flaechen[k], Eb = ebenen[k]; if (!q || !Eb) return null;
@@ -653,7 +723,7 @@
       let n = [e[1] * uu[2] - e[2] * uu[1], e[2] * uu[0] - e[0] * uu[2], e[0] * uu[1] - e[1] * uu[0]]; if (n[2] < 0) n = n.map(v => -v);
       return { id: w.id || 'df' + (i + 1), flaeche: k, breite: B, hoehe: Hh, e, u: uu, n, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
     return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R) })),
-      teile: teile.map(T => ({ rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: T.fp.map(Math.round), first: T.alongX ? 'x' : 'y', innen: T.innen, ebenen: T.eb })),
+      teile: teile.map(T => { const zonen = T.zonen.map(Z => Z.map(Math.round)); return { rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...zonen.map(Z => Z[k]))), zonen, kern: T.kern.map(Z => Z.map(Math.round)), first: T.alongX ? 'x' : 'y', innen: T.innen, typ: T.typ || null, ebenen: T.eb }; }),
       firsthoehe: Math.round(Math.max(...flaechen.flat().map(q => q[2]))), traufhoehe: Math.round(ze) };
   }
 
@@ -671,7 +741,7 @@
     if (!DA || !DA.ebenen || !DA.ebenen.length) return Infinity;
     if (!DA.teile || DA.teile.length < 2) return Math.min(...DA.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz));
     // mehrere Dachteile: höchste Unterseite der Teile, die den Punkt überdecken (Kehlen = Maximum)
-    const z = DA.teile.filter(T => x >= T.fp[0] - 1 && x <= T.fp[2] + 1 && y >= T.fp[1] - 1 && y <= T.fp[3] + 1).map(T => Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)));
+    const z = DA.teile.filter(T => (T.zonen || [T.fp]).some(Q => x >= Q[0] - 1 && x <= Q[2] + 1 && y >= Q[1] - 1 && y <= Q[3] + 1)).map(T => Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)));
     return z.length ? Math.max(...z) : Infinity; }
   /* ---- Wohneinheiten (Mehrfamilienhaus) ----
      Allgemeine Räume (unbeheizt, Treppenhaus, Keller, Technik …) gehören zu keiner Wohnung. Die übrigen Räume eines Geschosses hängen
