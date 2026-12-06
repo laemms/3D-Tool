@@ -75,6 +75,10 @@ button:disabled{opacity:.35;cursor:default}
 /* Zoom und Hinweis */
 .zoom{left:12px;bottom:12px;display:flex;gap:2px;padding:4px}
 .zoom button{display:grid;place-items:center;width:38px;height:38px;border:0;background:none;border-radius:9px;color:var(--mute)}.zoom button:hover{background:var(--paper);color:var(--ink)}
+.explo{left:12px;bottom:12px;display:flex;padding:4px}
+.explo button{display:flex;align-items:center;gap:8px;height:38px;padding:0 14px 0 10px;border:0;background:none;border-radius:9px;color:var(--ink);font-weight:600}
+.explo button:hover{background:var(--paper)}.explo button[aria-pressed=true]{background:var(--soft);color:var(--accent)}
+.explo svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .hint{position:fixed;z-index:2;bottom:20px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));font-size:12.5px;color:var(--mute);pointer-events:none;white-space:nowrap;max-width:calc(100vw - var(--pw) - 340px);overflow:hidden;text-overflow:ellipsis}
 .note{position:fixed;z-index:4;bottom:48px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));padding:10px 14px;font-size:14px;max-width:min(560px,calc(100vw - var(--pw) - 120px))}
 .note:empty{display:none}
@@ -163,6 +167,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   .panel{top:auto;left:8px;right:8px;bottom:8px;width:auto;height:42vh}
   body.nopanel .rail{bottom:16px}
   .zoom{left:auto;right:8px;bottom:calc(42vh + 16px)}body.nopanel .zoom{bottom:16px}
+  .explo{left:auto;right:8px;bottom:calc(42vh + 16px)}body.nopanel .explo{bottom:16px}
   .hint{display:none}
   .note{left:8px;right:8px;transform:none;max-width:none}
   .opts{top:auto;left:8px;right:8px;bottom:calc(42vh + 70px);max-width:none;width:auto}
@@ -173,6 +178,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
 }
 @media (max-width:600px){
   .zoom{display:none!important}
+  .explo{bottom:calc(42vh + 76px)}body.nopanel .explo{bottom:76px} /* über der Werkzeugleiste, die hier die ganze Breite einnimmt */
   .rail{right:8px;justify-content:space-between}
   .seg button{padding:0 10px}
   #ifc{padding:0 12px}
@@ -223,6 +229,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
   <label for="o-brh">Brüstung m</label><input id="o-brh" inputmode="decimal" value="0,90">
 </div>
 <div class="float zoom" id="zoombox"><button id="z-in" aria-label="Vergrößern" title="Vergrößern"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="z-out" aria-label="Verkleinern" title="Verkleinern"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="z-fit" aria-label="Ganzen Grundriss zeigen" title="Ganzen Grundriss zeigen (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+<div class="float explo" id="explobox" hidden><button id="explode" aria-pressed="false" title="Explosionszeichnung: alle Bauteile auseinanderziehen (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 9.5h5v5h-5zM4 4l3.5 3.5M20 4l-3.5 3.5M4 20l3.5-3.5M20 20l-3.5-3.5M4 4h3M4 4v3M20 4h-3M20 4v3M4 20h3M4 20v-3M20 20h-3M20 20v-3"/></svg><span id="explode-t">Explosion</span></button></div>
 <div class="hint" id="hint"></div>
 <p class="float note msg" id="saveinfo" role="status"></p>
 <aside class="float panel" id="panel">
@@ -275,7 +282,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
 <div id="ctx" class="menu" role="menu" hidden></div><div id="druck" aria-hidden="true"></div>
 <dialog id="keys" aria-label="Tastenkürzel"><h2>Tastenkürzel</h2><dl class="keys">
 <dt>V · W · O</dt><dd>Auswahl, Wand, Öffnung</dd><dt>1 · 2 · 3</dt><dd>Grundriss, 3D, Haus</dd><dt>Bild ↑ · Bild ↓</dt><dd>Geschoss wechseln</dd>
-<dt>F</dt><dd>Ganzer Plan</dd><dt>M</dt><dd>Maße ein/aus</dd><dt>U</dt><dd>Planunterlage ein/aus</dd><dt>S</dt><dd>Seitenleiste ein/aus</dd>
+<dt>F</dt><dd>Ganzer Plan</dd><dt>E</dt><dd>Explosionszeichnung ein/aus (3D, Haus)</dd><dt>M</dt><dd>Maße ein/aus</dd><dt>U</dt><dd>Planunterlage ein/aus</dd><dt>S</dt><dd>Seitenleiste ein/aus</dd>
 <dt>Länge tippen, Enter</dt><dd>Wand in Mausrichtung (nach dem ersten Punkt)</dd><dt>Länge tippen, Pfeiltaste</dt><dd>Wand in diese Richtung</dd><dt>Rücktaste</dt><dd>Letzten Wandpunkt zurücknehmen</dd>
 <dt>Umschalt + Klick</dt><dd>Mehrere wählen</dd><dt>Umschalt + Ziehen</dt><dd>Im Rahmen wählen</dd><dt>Strg + A</dt><dd>Alles im Geschoss</dd><dt>Rechtsklick</dt><dd>Teilen, verlängern, zusammenführen …</dd>
 <dt>Entf</dt><dd>Auswahl löschen</dd><dt>Strg + Z · Strg + Y</dt><dd>Rückgängig, wiederholen</dd><dt>Esc</dt><dd>Abbrechen</dd><dt>?</dt><dd>Diese Übersicht</dd></dl>
@@ -930,13 +937,22 @@ async function draw3d() {
   const haus = st.view === 'haus', doc = docC(), stp = GM.stapeln(doc.geschosse.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
   const DA = haus ? GM.dach(doc, st.dach) : null;
   const list = haus ? st.floors : [fl()]; let x0 = 1e12, z0 = 1e12, x1 = -1e12, z1 = -1e12, yTop = 0, yBot = 0;
+  // Explosionszeichnung: jedes Bauteil bekommt einen Versatz [x, oben, y] in mm; exploSetzen(k) schiebt es um k · Versatz.
+  // Geschosse gestaffelt; je Geschoss von unten Bodenfläche, Wände, Decke; Außenwände nach außen, Fenster heraus, Dach abgehoben und aufgeklappt
+  const EX = { stock: 3200, wand: 600, decke: 1300, dach: 2000, aussen: 1300, fenster: 800, innen: 0.06, dachSeite: 1100 }, teile = [];
+  const reg = (o, v) => { if (!o) return; if (o.matrixAutoUpdate) o.userData.p0 = o.position.clone(); else o.userData.m0 = Array.from(o.matrix.elements); teile.push({ o, v }); };
   for (const f of list) {
     const g = f.g, N = new Map(g.knoten.map(n => [n.id, n])), D = doc.geschosse.find(x => x.id === f.id) || {}, Hw = D.geschossHoehe_mm || f.h || 2800, off = haus ? stp[f.id] || { dx: 0, dy: 0 } : { dx: 0, dy: 0 }, fg = new T.Group();
     fg.position.set(off.dx, haus ? D.niveau_mm || 0 : 0, off.dy); grp.add(fg); yTop = Math.max(yTop, (haus ? D.niveau_mm || 0 : 0) + Hw); yBot = Math.min(yBot, haus ? D.niveau_mm || 0 : 0);
     // ausgebautes Dach: Wände des obersten Geschosses enden an der Dachunterseite (wie im IFC)
     const cut = DA && DA.bezug === 'boden' && DA.geschoss === f.id ? (x, y) => GM.dachUnten(DA, x + off.dx, y + off.dy) - (D.niveau_mm || 0) : null;
+    const rsK = GM.roomsWithMeta(g, f.meta), kx = g.knoten.map(n => n.x), ky = g.knoten.map(n => n.y), cx = kx.length ? (Math.min(...kx) + Math.max(...kx)) / 2 : 0, cy = ky.length ? (Math.min(...ky) + Math.max(...ky)) / 2 : 0, B = list.indexOf(f) * EX.stock, wandV = new Map();
+    // Außenseite einer Wand: die Seite ohne Raum (sonst vom Geschossmittelpunkt weg)
+    const aussenN = w => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y) || 1, S = [-(b.y - a.y) / L, (b.x - a.x) / L], m = [(a.x + b.x) / 2, (a.y + b.y) / 2], d = Math.max(w.t, 20) + 150;
+      const inS = rsK.some(r => GM.inPoly([m[0] + S[0] * d, m[1] + S[1] * d], r.kontur)), inN = rsK.some(r => GM.inPoly([m[0] - S[0] * d, m[1] - S[1] * d], r.kontur));
+      const sg = inS && !inN ? -1 : inN && !inS ? 1 : Math.sign((m[0] - cx) * S[0] + (m[1] - cy) * S[1]) || 1; return { n: [S[0] * sg, S[1] * sg], m }; };
     const piece = (w, s0, s1, za, zb, m) => { if (s1 - s0 < 5 || zb - za < 5) return; if (cut) return pieceCut(w, s0, s1, za, zb, m); const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), u = [(b.x - a.x) / L, (b.y - a.y) / L], S = [-u[1], u[0]], ts = w.ts == null ? w.t / 2 : w.ts, sh = ts - w.t / 2, c = (s0 + s1) / 2;
-      const mesh = new T.Mesh(new T.BoxGeometry(s1 - s0, zb - za, Math.max(w.t, 20)), m); mesh.position.set(a.x + u[0] * c + S[0] * sh, (za + zb) / 2, a.y + u[1] * c + S[1] * sh); mesh.rotation.y = -Math.atan2(u[1], u[0]); fg.add(mesh); };
+      const mesh = new T.Mesh(new T.BoxGeometry(s1 - s0, zb - za, Math.max(w.t, 20)), m); mesh.position.set(a.x + u[0] * c + S[0] * sh, (za + zb) / 2, a.y + u[1] * c + S[1] * sh); mesh.rotation.y = -Math.atan2(u[1], u[0]); fg.add(mesh); return mesh; };
     const pieceCut = (w, s0, s1, za, zb, m) => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), u = [(b.x - a.x) / L, (b.y - a.y) / L], ts = w.ts == null ? w.t / 2 : w.ts, tt = Math.max(w.t, 20);
       // Oberkante entlang der Achse: Minimum aus zb und den Dachebenen (stückweise linear), Knicke an Schnittpunkten
       const at = s => [a.x + u[0] * s, a.y + u[1] * s], lin = DA.ebenen.map(e => { const p0 = at(0), p1 = at(1), v0 = e.a * (p0[0] + off.dx) + e.b * (p0[1] + off.dy) + e.c - e.dz - (D.niveau_mm || 0); return [v0, e.a * u[0] + e.b * u[1]]; });
@@ -945,30 +961,52 @@ async function draw3d() {
       if (!pts.some(q => q[1] > za + 5)) return;
       const sh = new T.Shape([new T.Vector2(s0, za), ...pts.map(q => new T.Vector2(q[0], q[1])), new T.Vector2(s1, za)].filter((v, i, A) => i === 0 || v.distanceTo(A[i - 1]) > 0.5));
       const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth: tt, bevelEnabled: false }), m), S = [-u[1], u[0]], o0 = ts - w.t; ms.matrixAutoUpdate = false;
-      ms.matrix.makeBasis(new T.Vector3(u[0], 0, u[1]), new T.Vector3(0, 1, 0), new T.Vector3(S[0], 0, S[1])).setPosition(a.x + S[0] * o0, 0, a.y + S[1] * o0); fg.add(ms); };
+      ms.matrix.makeBasis(new T.Vector3(u[0], 0, u[1]), new T.Vector3(0, 1, 0), new T.Vector3(S[0], 0, S[1])).setPosition(a.x + S[0] * o0, 0, a.y + S[1] * o0); fg.add(ms); return ms; };
     for (const w of g.waende.filter(x => !GM.isHilf(x))) { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), m = w.ext ? mExt : mIn, ops = g.oeffnungen.filter(o => o.wand === w.id).map(o => ({ ...o, s0: Math.max(0, o.abstand), s1: Math.min(L, o.abstand + o.breite) })).sort((x, y) => x.s0 - y.s0);
-      let c = 0; for (const o of ops) { piece(w, c, o.s0, 0, Hw, m); piece(w, o.s0, o.s1, 0, o.brh, m); piece(w, o.s0, o.s1, o.brh + o.hoehe, Hw, m); if (!/tuer/.test(o.typ || '') || o.typ === 'fenstertuer') piece(w, o.s0, o.s1, o.brh, o.brh + o.hoehe, mWin); c = o.s1; } piece(w, c, L, 0, Hw, m); }
-    for (const c of GM.nodeCaps(g)) { const hc = cut ? Math.min(Hw, ...c.poly.map(q => cut(q[0], q[1]))) : Hw; if (hc < 5) continue; const geo = new T.ExtrudeGeometry(new T.Shape(c.poly.map(q => new T.Vector2(q[0], q[1]))), { depth: hc, bevelEnabled: false }), ms = new T.Mesh(geo, c.ext ? mExt : mIn); ms.rotation.x = Math.PI / 2; ms.position.y = hc; fg.add(ms); }
-    for (const r of GM.roomsWithMeta(g, f.meta)) { const ms = new T.Mesh(new T.ShapeGeometry(new T.Shape(r.kontur.map(q => new T.Vector2(q[0], q[1])))), mFl); ms.rotation.x = Math.PI / 2; ms.position.y = 2; fg.add(ms); }
-    if (haus && D.rohdecke_mm > 20 && !cut) GM.umrisse(g).forEach(u => { const ms = new T.Mesh(new T.ExtrudeGeometry(new T.Shape(u.map(q => new T.Vector2(q[0], q[1]))), { depth: D.rohdecke_mm, bevelEnabled: false }), mSlab); ms.rotation.x = Math.PI / 2; ms.position.y = Hw; fg.add(ms); });
+      const an = aussenN(w), vW = w.ext ? [an.n[0] * EX.aussen, B + EX.wand, an.n[1] * EX.aussen] : [(an.m[0] - cx) * EX.innen, B + EX.wand, (an.m[1] - cy) * EX.innen], vF = [vW[0] + an.n[0] * EX.fenster, vW[1], vW[2] + an.n[1] * EX.fenster]; wandV.set(w.id, vW);
+      let c = 0; for (const o of ops) { reg(piece(w, c, o.s0, 0, Hw, m), vW); reg(piece(w, o.s0, o.s1, 0, o.brh, m), vW); reg(piece(w, o.s0, o.s1, o.brh + o.hoehe, Hw, m), vW); if (!/tuer/.test(o.typ || '') || o.typ === 'fenstertuer') reg(piece(w, o.s0, o.s1, o.brh, o.brh + o.hoehe, mWin), vF); c = o.s1; } reg(piece(w, c, L, 0, Hw, m), vW); }
+    for (const c of GM.nodeCaps(g)) { const hc = cut ? Math.min(Hw, ...c.poly.map(q => cut(q[0], q[1]))) : Hw; if (hc < 5) continue; const geo = new T.ExtrudeGeometry(new T.Shape(c.poly.map(q => new T.Vector2(q[0], q[1]))), { depth: hc, bevelEnabled: false }), ms = new T.Mesh(geo, c.ext ? mExt : mIn); ms.rotation.x = Math.PI / 2; ms.position.y = hc; fg.add(ms);
+      const vs = g.waende.filter(w => (w.a === c.knoten || w.b === c.knoten) && wandV.has(w.id)).map(w => wandV.get(w.id)); reg(ms, vs.length ? [0, 1, 2].map(i => vs.reduce((s, v) => s + v[i], 0) / vs.length) : [0, B + EX.wand, 0]); } // Wandstoß wandert mit seinen Wänden
+    for (const r of rsK) { const ms = new T.Mesh(new T.ShapeGeometry(new T.Shape(r.kontur.map(q => new T.Vector2(q[0], q[1])))), mFl); ms.rotation.x = Math.PI / 2; ms.position.y = 2; fg.add(ms); reg(ms, [0, B, 0]); }
+    if (haus && D.rohdecke_mm > 20 && !cut) GM.umrisse(g).forEach(u => { const ms = new T.Mesh(new T.ExtrudeGeometry(new T.Shape(u.map(q => new T.Vector2(q[0], q[1]))), { depth: D.rohdecke_mm, bevelEnabled: false }), mSlab); ms.rotation.x = Math.PI / 2; ms.position.y = Hw; fg.add(ms); reg(ms, [0, B + EX.wand + EX.decke, 0]); });
     g.knoten.forEach(n => { x0 = Math.min(x0, n.x + off.dx); x1 = Math.max(x1, n.x + off.dx); z0 = Math.min(z0, n.y + off.dy); z1 = Math.max(z1, n.y + off.dy); });
   }
   // Dach: ebene Platten aus 3D-Polygonen (Modell: x, y im Plan, z oben → three: x, y oben, z)
   const plate = (pts, depth, m, inward) => { const P = pts.map(q => new T.Vector3(q[0], q[2], q[1])), O = P[0], X = P[1].clone().sub(O).normalize(); let Nn = X.clone().cross(P[P.length - 1].clone().sub(O)).normalize();
     if (inward) { if (Nn.dot(inward.clone().sub(O)) < 0) Nn.negate(); } else if (Nn.y < 0) Nn.negate();
     const Y = Nn.clone().cross(X), sh = new T.Shape(P.map(q => { const d = q.clone().sub(O); return new T.Vector2(d.dot(X), d.dot(Y)); }));
-    const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false }), m); ms.matrixAutoUpdate = false; ms.matrix.makeBasis(X, Y, Nn).setPosition(inward ? O : O.clone().addScaledVector(Nn, -depth)); grp.add(ms); };
-  if (DA) { DA.flaechen.forEach(q => plate(q, DA.dicke, mRoof)); (DA.fenster || []).forEach(w => plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin)); const all = DA.waende.flatMap(w => w.pts), c = all.length ? new T.Vector3(all.reduce((a, q) => a + q[0], 0) / all.length, 0, all.reduce((a, q) => a + q[1], 0) / all.length) : null;
-    DA.waende.forEach(w => { const cc = c.clone(); cc.y = w.pts[0][2]; plate(w.pts, DA.wanddicke, mExt, cc); }); yTop = Math.max(yTop, DA.firsthoehe); }
+    const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false }), m); ms.matrixAutoUpdate = false; ms.matrix.makeBasis(X, Y, Nn).setPosition(inward ? O : O.clone().addScaledVector(Nn, -depth)); grp.add(ms); return { ms, Nn }; };
+  // Dach in der Explosion: über die oberste Decke gehoben, jede Dachfläche zu ihrer Seite hin aufgeklappt, Dachfenster heraus, Giebel nach außen
+  const hebD = (list.length - 1) * EX.stock + EX.wand + EX.decke + EX.dach, seite = (Nn, s, d) => { const h = Math.hypot(Nn.x, Nn.z); return h > 0.05 ? [Nn.x / h * d * s, hebD, Nn.z / h * d * s] : [0, hebD + d * 0.4, 0]; };
+  if (DA) { DA.flaechen.forEach(q => { const p = plate(q, DA.dicke, mRoof); reg(p.ms, seite(p.Nn, 1, EX.dachSeite)); }); (DA.fenster || []).forEach(w => { const p = plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin); reg(p.ms, seite(p.Nn, 1, EX.dachSeite + EX.fenster / 2)); });
+    const all = DA.waende.flatMap(w => w.pts), c = all.length ? new T.Vector3(all.reduce((a, q) => a + q[0], 0) / all.length, 0, all.reduce((a, q) => a + q[1], 0) / all.length) : null;
+    DA.waende.forEach(w => { const cc = c.clone(); cc.y = w.pts[0][2]; const p = plate(w.pts, DA.wanddicke, mExt, cc); reg(p.ms, seite(p.Nn, -1, EX.aussen)); }); yTop = Math.max(yTop, DA.firsthoehe); }
   if (x1 < x0) { x0 = z0 = 0; x1 = z1 = 8000; }
-  t.c = [(x0 + x1) / 2, haus ? (yTop + yBot) / 2 : 1000, (z0 + z1) / 2]; t.dist = Math.max(x1 - x0, z1 - z0, haus ? yTop - yBot : 0) * (haus ? 2.3 : 1.9) + 4000; t.scene.add(grp); frame();
+  const hoch = teile.reduce((m, x) => Math.max(m, x.v[1]), 0), weit = teile.reduce((m, x) => Math.max(m, Math.abs(x.v[0]), Math.abs(x.v[2])), 0), fk = haus ? 2.3 : 1.9;
+  t.f0 = { c: [(x0 + x1) / 2, haus ? (yTop + yBot) / 2 : 1000, (z0 + z1) / 2], d: Math.max(x1 - x0, z1 - z0, haus ? yTop - yBot : 0) * fk + 4000 };
+  t.f1 = { c: [t.f0.c[0], (haus ? (yTop + yBot) / 2 : 1000) + hoch / 2, t.f0.c[2]], d: Math.max(x1 - x0 + 2 * weit, z1 - z0 + 2 * weit, (haus ? yTop - yBot : 2800) + hoch) * fk * 0.85 + 4000 };
+  t.teile = teile; exploSetzen(st.exploK || 0); t.c = exploRahmen(t, st.exploK || 0).c; t.dist = exploRahmen(t, st.exploK || 0).d; t.scene.add(grp); frame();
 }
+/* Explosionszeichnung: k = 0 zusammengesetzt, 1 auseinandergezogen; jedes Teil steht auf Grundlage + k · Versatz */
+function exploSetzen(k) { const t = st.t3; st.exploK = k; if (!t || !t.teile) return;
+  for (const { o, v } of t.teile) { if (o.matrixAutoUpdate) o.position.set(o.userData.p0.x + v[0] * k, o.userData.p0.y + v[1] * k, o.userData.p0.z + v[2] * k);
+    else { const e = o.matrix.elements, m0 = o.userData.m0; e[12] = m0[12] + v[0] * k; e[13] = m0[13] + v[1] * k; e[14] = m0[14] + v[2] * k; o.matrixWorldNeedsUpdate = true; } } }
+const exploRahmen = (t, k) => ({ c: t.f0.c.map((v, i) => v + (t.f1.c[i] - v) * k), d: t.f0.d + (t.f1.d - t.f0.d) * k });
+function explosion(an) { st.explo = !!an; const b = $('explode'); b.setAttribute('aria-pressed', st.explo); $('explode-t').textContent = st.explo ? 'Zusammensetzen' : 'Explosion';
+  b.title = st.explo ? 'Bauteile wieder zusammensetzen (E)' : 'Explosionszeichnung: alle Bauteile auseinanderziehen (E)';
+  const t = st.t3; cancelAnimationFrame(st.exploRaf); if (!t || !t.teile || st.view === '2d') { st.exploK = st.explo ? 1 : 0; return; }
+  const k0 = st.exploK || 0, k1 = st.explo ? 1 : 0, zoom = t.dist / exploRahmen(t, k0).d, t0 = performance.now(), dur = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 750;
+  // Blickwinkel: beim Auseinanderziehen etwas flacher, damit Geschosse und Decken getrennt zu sehen sind; beim Zusammensetzen zurück
+  if (st.explo && st.exploTilt == null) st.exploTilt = t.tilt; const ta = t.tilt, tz = st.explo ? Math.min(t.tilt, 0.5) : (st.exploTilt ?? t.tilt); if (!st.explo) st.exploTilt = null;
+  const step = now => { const p = dur ? Math.min(1, (now - t0) / dur) : 1, e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(2 - 2 * p, 3) / 2, k = k0 + (k1 - k0) * e, tt = st.t3; exploSetzen(k); const r = exploRahmen(tt, k); tt.c = r.c; tt.dist = r.d * zoom; tt.tilt = ta + (tz - ta) * e; frame();
+    if (p < 1) st.exploRaf = requestAnimationFrame(step); };
+  st.exploRaf = requestAnimationFrame(step); }
 function frame() { const t = st.t3, cv = $('c3d'); if (!t) return; const w = cv.clientWidth || 800, h = cv.clientHeight || 500; t.rnd.setPixelRatio(Math.min(2, window.devicePixelRatio || 1)); t.rnd.setSize(w, h, false); t.cam.aspect = w / h; { const fr = freeRect(w, h), dx = (fr.L + fr.R) / 2 - w / 2, dy = (fr.T + fr.B) / 2 - h / 2; t.cam.setViewOffset(w, h, -dx, -dy, w, h); t.zf = Math.max(1, w / Math.max(200, fr.R - fr.L), h / Math.max(160, fr.B - fr.T)) * 0.8; } t.cam.updateProjectionMatrix(); const D = t.dist * (t.zf || 1); t.cam.position.set(t.c[0] + Math.cos(t.rot) * Math.cos(t.tilt) * D, t.c[1] + Math.sin(t.tilt) * D, t.c[2] + Math.sin(t.rot) * Math.cos(t.tilt) * D); t.cam.lookAt(t.c[0], t.c[1], t.c[2]); t.rnd.render(t.scene, t.cam); }
 
 /* ---------- Bedienelemente ---------- */
 function selectFloor(id) { st.fid = id; st.sel = null; st.chain = null; st.uMode = null; unterLaden(); [...$('floors').children].forEach(x => x.setAttribute('aria-pressed', x.dataset.f === id)); refresh(true); }
 function setTool(t) { if (st.chain) endChain(false); st.tool = t; st.hover = null; ['sel', 'wall', 'open'].forEach(k => $('t-' + k).setAttribute('aria-pressed', k === t)); if (t !== 'sel') setView('2d'); refresh(); }
-function setView(v) { st.view = v; if (v !== '2d') $('unter').hidden = true; $('v2d').setAttribute('aria-pressed', v === '2d'); $('v3d').setAttribute('aria-pressed', v === '3d'); $('vhaus').setAttribute('aria-pressed', v === 'haus'); $('plan').toggleAttribute('hidden', v !== '2d'); $('c3d').toggleAttribute('hidden', v === '2d'); $('zoombox').hidden = v !== '2d'; refresh(); }
+function setView(v) { st.view = v; if (v !== '2d') $('unter').hidden = true; $('v2d').setAttribute('aria-pressed', v === '2d'); $('v3d').setAttribute('aria-pressed', v === '3d'); $('vhaus').setAttribute('aria-pressed', v === 'haus'); $('plan').toggleAttribute('hidden', v !== '2d'); $('c3d').toggleAttribute('hidden', v === '2d'); $('zoombox').hidden = v !== '2d'; $('explobox').hidden = v === '2d'; refresh(); }
 function confirmBox(text) { return new Promise(res => { const d = $('dlg'); $('dlg-t').textContent = text; d.showModal(); const done = v => { d.close(); $('dlg-yes').onclick = $('dlg-no').onclick = null; res(v); }; $('dlg-yes').onclick = () => done(true); $('dlg-no').onclick = () => done(false); }); }
 $('proj').addEventListener('change', e => { if (st.dirty) save(); selectProject(e.target.value); });
 $('df-add').addEventListener('click', () => { const DA = dachC(), l = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); if (!l.length) return;
@@ -1001,6 +1039,7 @@ $('u-weg').addEventListener('click', async () => { if (!(await confirmBox('Die P
 $('u-deck').addEventListener('input', e => { if (!st.unter) return; st.unter.deck = +e.target.value; unterZeigen(); clearTimeout(st.uT); st.uT = setTimeout(unterSpeichern, 400); });
 $('u-sicht').addEventListener('change', e => { if (!st.unter) return; st.unter.sicht = e.target.checked; unterSpeichern(); draw2d(); });
 $('u-mst').addEventListener('change', e => { const u = st.unter, M = num(e.target.value); if (!u || !u.ptMm || !(M > 0)) return; const k = u.ptMm * M / u.s; u.s *= k; u.kalibriert = true; unterSpeichern(); renderUnter(); draw2d(); });
+$('explode').addEventListener('click', () => explosion(!st.explo));
 $('keys-auf').addEventListener('click', () => $('keys').showModal()); $('keys-zu').addEventListener('click', () => $('keys').close());
 $('dr-ok').addEventListener('click', planeDrucken);
 $('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
@@ -1017,7 +1056,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); endChain(false); return; } }
   // Tastenkürzel für die Arbeit am PC: V Auswahl, W Wand, O Öffnung, 1/2/3 Ansicht, F ganzer Plan, Bild↑/↓ Geschoss, S Seitenleiste
   if (!inField && !e.ctrlKey && !e.metaKey && !e.altKey) { const k = e.key.toLowerCase(), fi = st.floors.findIndex(x => x.id === st.fid);
-    const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); }, u: () => { if (st.unter) { st.unter.sicht = st.unter.sicht === false; unterSpeichern(); renderUnter(); draw2d(); } },
+    const act = { v: () => setTool('sel'), w: () => setTool('wall'), o: () => setTool('open'), 1: () => setView('2d'), 2: () => setView('3d'), 3: () => setView('haus'), e: () => st.view !== '2d' && explosion(!st.explo), f: () => (st.view === '2d' ? refresh(true) : draw3d()), s: () => $('panel-t').click(), m: () => { st.masse = st.masse === false; draw2d(); }, u: () => { if (st.unter) { st.unter.sicht = st.unter.sicht === false; unterSpeichern(); renderUnter(); draw2d(); } },
       pageup: () => fi < st.floors.length - 1 && selectFloor(st.floors[fi + 1].id), pagedown: () => fi > 0 && selectFloor(st.floors[fi - 1].id) }[k];
     if (act) { e.preventDefault(); act(); return; } }
   if (e.key === '?' && !inField) { e.preventDefault(); const d = $('keys'); d.open ? d.close() : d.showModal(); return; }

@@ -202,6 +202,17 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   im Modell Innenwand, meldet die Prüfung sie („älterer Stand“). Bauerstraße: 3 Wände an unbeheizt nachgetragen.
 - „Grundriss übernehmen“ (Regelgeschoss) nur noch auf leeren Geschossen.
 
+### Explosionszeichnung (06.12.2026)
+
+- 3D und Haus: Knopf „Explosion“ unten links (Taste E) zieht alle Bauteile auseinander, „Zusammensetzen“ stellt sie wieder genau
+  an ihren Platz (Animation 0,75 s, bei reduzierter Bewegung sofort; Blick dabei etwas flacher, danach zurück).
+- Jedes Bauteil hat einen Versatz (`draw3d` → `t.teile`, `exploSetzen(k)` schiebt um k · Versatz): Geschosse um 3,2 m gestaffelt,
+  je Geschoss Bodenfläche, darüber die Wände (+0,6 m), darüber die Decke (+1,9 m); Außenwände 1,3 m nach außen (Seite ohne Raum),
+  Innenwände leicht vom Geschossmittelpunkt weg, Fenster 0,8 m vor ihrer Wand, Wandstöße wandern mit ihren Wänden, Dach über die
+  oberste Decke gehoben und je Dachfläche zur Seite aufgeklappt, Dachfenster heraus, Giebel nach außen.
+- Neuaufbau (Änderung, Geschosswechsel) behält den Zustand. Test: `test/explosion_test.py [Testhaus]` (jedes Teil der Szene hat
+  einen Versatz, Reihenfolge der Schichten, nach dem Zusammensetzen 0 mm Abweichung, Taste, schnelles Umschalten, 3D eines Geschosses).
+
 ### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,

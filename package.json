@@ -5,7 +5,7 @@
  "scripts": {
   "test": "node build.js > /dev/null && node test/lint.test.js && node test/core.test.js && node test/ifc.test.js && node test/testhaeuser.test.js && node test/randfaelle.test.js && node test/kompat.test.js && node test/fuzz.test.js 300 1 && node test/ba_fuzz.test.js 150 1 50",
   "build": "node build.js",
-  "test:ui": "python3 test/page_test.py && python3 test/local_test.py && python3 test/bedienung_test.py && python3 test/speicher_test.py && python3 test/abgleich_test.py && python3 test/plaene_test.py && python3 test/unterlage_test.py && python3 test/druck_test.py && python3 test/ansicht_test.py && python3 test/a11y_test.py && python3 test/a11y_test.py --dunkel && python3 test/perf_test.py && python3 test/perf_test.py BA_MFH20 && python3 test/monkey_test.py 200 1",
+  "test:ui": "python3 test/page_test.py && python3 test/local_test.py && python3 test/bedienung_test.py && python3 test/speicher_test.py && python3 test/abgleich_test.py && python3 test/plaene_test.py && python3 test/unterlage_test.py && python3 test/druck_test.py && python3 test/ansicht_test.py && python3 test/a11y_test.py && python3 test/a11y_test.py --dunkel && python3 test/explosion_test.py && python3 test/perf_test.py && python3 test/perf_test.py BA_MFH20 && python3 test/monkey_test.py 200 1",
   "test:ifc": "python3 test/ifc_schema_test.py && python3 test/ifc_geometrie_test.py && python3 test/ifc_inhalt_test.py"
  }
 }
