@@ -205,7 +205,7 @@
       // innerhalb der Wand halten (Abschnitte der Bestandsaufnahme können über einen Wandstoß hinausreichen)
       const breite = Math.round(Math.min(op.breite, Math.max(200, best.L - 20))), abstand = Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2)));
       if (g.oeffnungen.some(x => x.wand === best.w.id && Math.abs(x.abstand - abstand) < 50)) continue;
-      g.oeffnungen.push({ id: 'o' + (g.oeffnungen.length + 1), wand: best.w.id, typ: op.typ, abstand, breite, brh: op.brh, hoehe: op.hoehe, quelle: op.quelle });
+      g.oeffnungen.push({ id: 'o' + (g.oeffnungen.length + 1), wand: best.w.id, typ: op.typ, abstand, breite, brh: op.brh, hoehe: op.hoehe, quelle: op.quelle, ba: Math.round(op.m[0]) + ',' + Math.round(op.m[1]) + '|' + [op.breite, op.hoehe, op.brh, op.typ].join('|') }); // ba: Lage und Maße in der Bestandsaufnahme (Abgleich beim Laden)
     }
     // Räume des Graphen den Räumen der Bestandsaufnahme zuordnen
     const all = rooms(g).map(fr => { const ref = roomRefs.find(r => inPoly(r.mitte, fr.achse)); return { ...fr, bestandsaufnahme: ref || null }; });
@@ -222,20 +222,31 @@
   function toSegs(g) { const N = nodeMap(g); return g.waende.map(w => { const [a, b] = wallEnds(g, w, N); return { a, b, t: w.t, ts: w.ts == null ? w.t / 2 : w.ts, ext: !!w.ext, grenzt: w.grenzt, src: w.id }; }); }
   // Öffnungen als absolute Punkte (Mitte auf der Achse) sichern und nach dem Neuaufbau wieder an Wände hängen
   function openingPoints(g) { const N = nodeMap(g); return (g.oeffnungen || []).map(o => { const w = g.waende.find(x => x.id === o.wand); if (!w) return null; const [a, b] = wallEnds(g, w, N), d = sub(b, a), L = len(d) || 1, c = o.abstand + o.breite / 2; return { o, m: [a[0] + d[0] / L * c, a[1] + d[1] / L * c], dir: [d[0] / L, d[1] / L] }; }).filter(Boolean); }
-  function attachOpenings(g, pts) {
+  const weggefallen = o => ({ id: o.id, ersetzt: o.quelle || o.ersetzt, geloescht: true, verloren: true, wand: null });
+  const ohneWand = (g, weg) => ({ ...g, oeffnungen: (g.oeffnungen || []).map(o => !o.geloescht && weg(o) && (o.quelle || o.ersetzt) ? weggefallen(o) : o) });
+  function attachOpenings(g, pts, vonWand) {
     const N = nodeMap(g); g.oeffnungen = [];
     for (const { o, m, dir } of pts) {
-      let best = null; for (const w of g.waende) { if (isHilf(w)) continue; const [a, b] = wallEnds(g, w, N), pr = segProj(m, a, b), d = sub(b, a), L = len(d) || 1; if (pr.t >= 0 && pr.t <= 1 && Math.abs(dot([d[0] / L, d[1] / L], dir)) > 0.95 && (!best || pr.d < best.d)) best = { w, d: pr.d, t: pr.t, L }; }
-      if (!best || best.d > 200) continue;
-      const breite = Math.round(Math.min(o.breite, best.L - 20)); if (breite < 200) continue;
-      g.oeffnungen.push({ ...o, wand: best.w.id, breite, abstand: Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2))) });
+      /* beim Bearbeiten: die Öffnung bleibt in ihrer Wand (bzw. deren Teilen nach dem Teilen), auch wenn die Wand gedreht oder gekürzt wurde;
+         Lage = Projektion der bisherigen Mitte, in die Wand geschoben */
+      const kand = vonWand && o.wand != null ? (vonWand.get(o.wand) || []).filter(w => !isHilf(w)) : [];
+      if (kand.length) { let bk = null; for (const w of kand) { const [a, b] = wallEnds(g, w, N), d = sub(b, a), L = len(d) || 1, t = Math.max(0, Math.min(1, segProj(m, a, b).t)), q = [a[0] + d[0] * t, a[1] + d[1] * t], dd = len(sub(m, q)); if (!bk || dd < bk.dd) bk = { w, t, L, dd }; }
+        const breite = Math.round(Math.min(o.breite, bk.L - 20)); if (breite >= 200) { g.oeffnungen.push({ ...o, wand: bk.w.id, breite, abstand: Math.round(Math.max(10, Math.min(bk.L - breite - 10, bk.t * bk.L - breite / 2))) }); continue; } }
+      const lage = p => { let best = null; for (const w of g.waende) { if (isHilf(w)) continue; const [a, b] = wallEnds(g, w, N), pr = segProj(p, a, b), d = sub(b, a), L = len(d) || 1; if (pr.t >= 0 && pr.t <= 1 && Math.abs(dot([d[0] / L, d[1] / L], dir)) > 0.95 && (!best || pr.d < best.d)) best = { w, d: pr.d, t: pr.t, L }; }
+        if (!best || best.d > 200) return null; const breite = Math.round(Math.min(o.breite, best.L - 20)); return breite < 200 ? null : { ...o, wand: best.w.id, breite, abstand: Math.round(Math.max(10, Math.min(best.L - breite - 10, best.t * best.L - breite / 2))) }; };
+      // nächste Wand an der bisherigen Mitte, sonst (Öffnung der Bestandsaufnahme, Wand beim Bearbeiten weggefallen) an ihrer Lage dort – wie beim Laden
+      const x = lage(m) || (vonWand && o.ba ? lage(o.ba.split('|')[0].split(',').map(Number)) : null); if (x) g.oeffnungen.push(x);
+      else if (vonWand && (o.quelle || o.ersetzt)) g.oeffnungen.push(weggefallen(o)); // keine Wand mehr: bleibt ausgeblendet, beim Laden nicht wieder da (Prüfung meldet es)
     }
     return g;
   }
-  function rebuild(g, segs, pts) { const g2 = buildGraph(segs.map(s => ({ ...s }))); g2.waende.forEach(w => delete w.src); return attachOpenings(g2, pts || openingPoints(g)); }
+  function rebuild(g, segs, pts) { const g2 = buildGraph(segs.map(s => ({ ...s }))), vonWand = new Map();
+    g2.waende.forEach(w => { (w.src || []).forEach(s => { if (s != null) { if (!vonWand.has(s)) vonWand.set(s, []); vonWand.get(s).push(w); } }); delete w.src; });
+    const h = attachOpenings(g2, pts || openingPoints(g), vonWand);
+    h.oeffnungen.push(...(g.oeffnungen || []).filter(o => o.geloescht).map(o => ({ ...o }))); return h; } // gelöschte Öffnungen der Bestandsaufnahme bleiben ausgeblendet
   const edit = {
     addWall: (g, a, b, props) => rebuild(g, [...toSegs(g), { a, b, t: props.t, ts: props.ts == null ? props.t / 2 : props.ts, ext: !!props.ext }]),
-    deleteWall: (g, id) => rebuild(g, toSegs(g).filter(s => s.src !== id), openingPoints({ ...g, oeffnungen: (g.oeffnungen || []).filter(o => o.wand !== id) })),
+    deleteWall: (g, id) => rebuild(ohneWand(g, o => o.wand === id), toSegs(g).filter(s => s.src !== id), openingPoints({ ...g, oeffnungen: (g.oeffnungen || []).filter(o => o.wand !== id) })),
     moveNode: (g, id, x, y) => { const h = clone(g), pts = openingPoints(g), n = h.knoten.find(k => k.id === id); if (!n) return g; n.x = Math.round(x); n.y = Math.round(y); return rebuild(h, toSegs(h), pts); },
     setWall: (g, id, patch) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (!w) return g; const t0 = w.t, side = (w.ts == null ? t0 / 2 : w.ts) / (t0 || 1); Object.assign(w, patch); if (!w.ext || !['erdreich', 'nachbar', 'unbeheizt'].includes(w.grenzt)) delete w.grenzt; /* Angrenzung nur bei Außenwänden */ if (patch.t != null && patch.ts == null) w.ts = Math.round(patch.t * side * 2) / 2; return h; },
     flipWall: (g, id) => { const h = clone(g), w = h.waende.find(x => x.id === id); if (w) w.ts = w.t - (w.ts == null ? w.t / 2 : w.ts); return h; },
@@ -267,9 +278,9 @@
     deleteMany: (g, wallIds, openIds) => { const W = new Set(wallIds), O = new Set(openIds); let h = g;
       for (const oid of O) h = edit.deleteOpening(h, oid); if (!W.size) return h; let rest = toSegs(h).filter(x => !W.has(x.src)); const key = p => p[0] + ',' + p[1], echt = new Set(rest.filter(x => x.t >= 20).flatMap(x => [key(x.a), key(x.b)]));
       rest = rest.filter(x => x.t >= 20 || (echt.has(key(x.a)) && echt.has(key(x.b)))); // verwaiste Hilfskanten mit entfernen
-      return rebuild(h, rest, openingPoints({ ...h, oeffnungen: h.oeffnungen.filter(o => !W.has(o.wand)) })); },
+      return rebuild(ohneWand(h, o => W.has(o.wand)), rest, openingPoints({ ...h, oeffnungen: h.oeffnungen.filter(o => !W.has(o.wand)) })); },
     // Öffnungen aus der Bestandsaufnahme (quelle) bleiben dort führend; eine Änderung im Editor ersetzt sie dauerhaft, Löschen blendet sie aus
-    setOpening: (g, id, patch) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); if (o) { Object.assign(o, patch); if (o.quelle) { o.ersetzt = o.quelle; delete o.quelle; }
+    setOpening: (g, id, patch) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); if (o) { Object.assign(o, patch); if (o.quelle) { o.ersetzt = o.quelle; delete o.quelle; delete o.ba; }
       const w = h.waende.find(x => x.id === o.wand); if (w) { const [a, b] = wallEnds(h, w), L = len(sub(b, a)); o.breite = Math.round(Math.max(200, Math.min(o.breite || 0, L - 20))); o.abstand = Math.round(Math.max(10, Math.min(L - o.breite - 10, o.abstand || 0))); } // in der Wand halten
       o.hoehe = Math.max(100, o.hoehe || 0); o.brh = Math.max(0, o.brh || 0); } return h; },
     deleteOpening: (g, id) => { const h = clone(g), o = h.oeffnungen.find(x => x.id === id); h.oeffnungen = h.oeffnungen.filter(x => x.id !== id); if (o && (o.quelle || o.ersetzt)) h.oeffnungen.push({ id: o.id, ersetzt: o.quelle || o.ersetzt, geloescht: true, wand: null }); return h; }
@@ -278,7 +289,11 @@
   function roomsWithMeta(g, meta) {
     const used = new Set(), names = new Set((meta || []).map(x => x.name)); let k = 0;
     const fresh = () => { do k++; while (names.has('Raum ' + k)); names.add('Raum ' + k); return 'Raum ' + k; };
-    return rooms(g).map(r => { const m = (meta || []).find(x => !used.has(x) && x.mitte && inPoly(x.mitte, r.achse)); if (!m && r.flaeche_m2 < MIN_RAUM) return null; if (m) used.add(m); const c = innen(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, we: m ? m.we || '' : '', mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
+    const rs = rooms(g), M = meta || [], wahl = poly => x => !used.has(x) && x.mitte && inPoly(x.mitte, poly);
+    // zuerst Mitte in der Innenkontur (eindeutig), dann in der Achsfläche (z. B. Mitte nach dem Verschieben einer Wand im Wandkörper)
+    const hit = rs.map(r => { const m = M.find(wahl(r.kontur)); if (m) used.add(m); return m; });
+    rs.forEach((r, i) => { if (hit[i]) return; const m = M.find(wahl(r.achse)); if (m) { used.add(m); hit[i] = m; } });
+    return rs.map((r, i) => { const m = hit[i]; if (!m && r.flaeche_m2 < MIN_RAUM) return null; const c = innen(r.kontur); return { ...r, name: m ? m.name : fresh(), nutzung: m ? m.nutzung || '' : '', temp: m ? m.temp : null, beheizt: m ? m.beheizt : null, bestandsaufnahmeId: m ? m.bestandsaufnahmeId || null : null, we: m ? m.we || '' : '', mitte: [Math.round(c[0]), Math.round(c[1])] }; }).filter(Boolean);
   }
 
 
@@ -331,14 +346,15 @@
     return L;
   }
 
-  /* Öffnungen in ihre Wand legen und überlappende gleichmäßig verteilen (Reihenfolge bleibt), z. B. aus älteren Modellen */
-  function fixOpenings(g) {
+  /* Öffnungen in ihre Wand legen und überlappende gleichmäßig verteilen (Reihenfolge bleibt), z. B. aus älteren Modellen.
+     nur: Wände, auf denen verteilt werden darf (sonst alle); Überlappungen, die so gespeichert wurden, meldet die Prüfung */
+  function fixOpenings(g, nur) {
     const N = nodeMap(g); let changed = false; const os = (g.oeffnungen || []).map(o => ({ ...o }));
     for (const w of g.waende) {
       const xs = os.filter(o => o.wand === w.id).sort((a, b) => a.abstand - b.abstand); if (!xs.length) continue;
       const [a, b] = wallEnds(g, w, N), L = len(sub(b, a));
       for (const o of xs) { const br = Math.min(o.breite, Math.max(200, L - 20)), ab = Math.round(Math.max(10, Math.min(L - br - 10, o.abstand))); if (br !== o.breite || ab !== o.abstand) { o.breite = br; o.abstand = ab; changed = true; } }
-      if (!xs.some((o, i) => i && xs[i - 1].abstand + xs[i - 1].breite > o.abstand)) continue;
+      if ((nur && !nur.has(w.id)) || !xs.some((o, i) => i && xs[i - 1].abstand + xs[i - 1].breite > o.abstand)) continue;
       const tot = xs.reduce((s, o) => s + o.breite, 0), gap = Math.max(0, (L - tot) / (xs.length + 1)); let c = 0;
       xs.forEach(o => { c += gap; o.abstand = Math.round(c); c += o.breite; }); changed = true;
     }
@@ -350,10 +366,25 @@
      Raumdaten (Name, Nutzung, Temperatur, beheizt, Sollfläche) werden nachgeführt. Wände bleiben, wie sie gespeichert sind. */
   function syncFromBA(p, f, g, meta) {
     const fresh = fromBestandsaufnahme(p, f), own = (g.oeffnungen || []).filter(o => o.eigen || o.ersetzt), ersetzt = new Set(own.map(o => o.ersetzt).filter(Boolean));
-    const pts = openingPoints(fresh.graph).filter(x => !ersetzt.has(x.o.quelle));
-    const h = attachOpenings({ ...g, oeffnungen: [] }, pts); let k = 0; const used = new Set(own.map(o => o.id));
-    h.oeffnungen.forEach(o => { do k++; while (used.has('b' + k)); o.id = 'b' + k; used.add(o.id); });
-    h.oeffnungen = [...own, ...h.oeffnungen];
+    const pts = openingPoints(fresh.graph).filter(x => !ersetzt.has(x.o.quelle)), NH = nodeMap(g), res = pts.map(() => null);
+    const alt = new Map((g.oeffnungen || []).filter(o => o.quelle != null && !o.geloescht).map(o => [o.quelle, o]));
+    const wandVon = t => { const w = t && g.waende.find(x => x.id === t.wand); return w && !isHilf(w) ? w : null; };
+    pts.forEach(({ o }, i) => { const t = alt.get(o.quelle), w = wandVon(t); if (!w || !t.ba || !o.ba) return;
+      if (t.ba === o.ba) { res[i] = { ...o, wand: w.id, abstand: t.abstand, breite: t.breite }; return; } // in der Bestandsaufnahme unverändert: bleibt wie gespeichert
+      if (t.ba.split('|')[0] !== o.ba.split('|')[0]) return; // dort verschoben: neu zuordnen (unten)
+      const [a, b] = wallEnds(g, w, NH), L = len(sub(b, a)), breite = Math.round(Math.min(o.breite, L - 20)), c = t.abstand + t.breite / 2; if (breite < 200) return; // nur Maße oder Art geändert: Mitte bleibt
+      res[i] = { ...o, wand: w.id, breite, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, c - breite / 2))) }; });
+    /* neu oder in der Bestandsaufnahme verschoben (oder Modell ohne Lagekennung): nach der Lage der nächsten Wand zuordnen. Findet sie dort
+       keine Wand mehr (im Editor verschobene Wand), bleibt sie in ihrer gespeicherten Wand (Lage längs der Wand aus der Bestandsaufnahme) */
+    pts.forEach((pt, i) => { if (res[i]) return; const x = attachOpenings({ ...g, oeffnungen: [] }, [pt]).oeffnungen[0]; if (x) { res[i] = { ...x, _neu: 1 }; return; }
+      const { o, m } = pt, t = alt.get(o.quelle), w = wandVon(t); if (!w) return;
+      const [a, b] = wallEnds(g, w, NH), L = len(sub(b, a)), pr = segProj(m, a, b), c = pr.t >= 0 && pr.t <= 1 ? pr.t * L : t.abstand + t.breite / 2, breite = Math.round(Math.min(o.breite, L - 20)); if (breite < 200) return;
+      res[i] = { ...o, wand: w.id, breite, abstand: Math.round(Math.max(10, Math.min(L - breite - 10, c - breite / 2))), _neu: 1 }; });
+    const h = { ...g, oeffnungen: res.map((o, i) => o && { ...o, id: (alt.get(pts[i].o.quelle) || {}).id || null }).filter(Boolean) }; let k = 0; const used = new Set(own.map(o => o.id));
+    h.oeffnungen.forEach(o => { if (o.id && !used.has(o.id)) used.add(o.id); else o.id = null; }); // Kennung wie gespeichert (Auswahl und IFC-GUID bleiben)
+    h.oeffnungen.forEach(o => { if (o.id) return; do k++; while (used.has('b' + k)); o.id = 'b' + k; used.add(o.id); });
+    const pos = new Map((g.oeffnungen || []).map((o, i) => [o.id, i])), rang = o => pos.has(o.id) ? pos.get(o.id) : Infinity;
+    h.oeffnungen = [...own, ...h.oeffnungen].map((o, i) => [o, i]).sort((x, y) => rang(x[0]) - rang(y[0]) || x[1] - y[1]).map(x => x[0]); // Reihenfolge wie gespeichert, neue dahinter
     const byId = new Map(fresh.raeume.filter(r => r.bestandsaufnahme).map(r => [r.bestandsaufnahme.id, r.bestandsaufnahme]));
     const src = new Map((f.raeume || []).map(r => [r.id, r]));
     const m2 = (meta || []).map(m => { const q = m.bestandsaufnahmeId && src.get(m.bestandsaufnahmeId); if (!q) return m; const b = byId.get(q.id);
@@ -398,7 +429,8 @@
     return ch ? { ...g, waende } : g; }
   function floorsFromSaved(p, m) { let frisch = null; const RAND = ['erdreich', 'nachbar', 'unbeheizt'];
     return p.geschosse.map(f => { const x = (m.geschosse || []).find(y => y.id === f.id) || { knoten: [], waende: [], oeffnungen: [], raeume: [] };
-      const r = syncFromBA(p, f, { knoten: x.knoten || [], waende: x.waende || [], oeffnungen: x.oeffnungen || [] }, x.raeume || []), geoAlt = !!(x.baGeo && x.baGeo !== geoKey(f)); let g = fixOpenings(r.g);
+      const r = syncFromBA(p, f, { knoten: x.knoten || [], waende: x.waende || [], oeffnungen: x.oeffnungen || [] }, x.raeume || []), geoAlt = !!(x.baGeo && x.baGeo !== geoKey(f));
+      let g = fixOpenings(r.g, new Set(r.g.oeffnungen.filter(o => o._neu).map(o => o.wand))); g = { ...g, oeffnungen: g.oeffnungen.map(({ _neu, ...o }) => o) }; // verteilt wird nur, wo neu zugeordnete Öffnungen liegen
       if (!x.angrenzung && !geoAlt && g.waende.length && (f.raeume || []).some(q => (q.segs || []).some(s => RAND.includes(s.grenzt)))) try { frisch = frisch || floorsFromBA(p); const h = frisch.find(y => y.id === f.id); if (h) g = grenztNachtragen(g, h.g); } catch (e) { /* alte Daten: ohne Angrenzung weiter */ }
       return { id: f.id, name: f.name || 'Geschoss', h: x.geschossHoehe_mm || Math.round((f.geschossHoehe || 2.8) * 1000), g, meta: r.meta, geoAlt }; });
   }

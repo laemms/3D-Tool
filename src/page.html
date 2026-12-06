@@ -698,7 +698,7 @@ function renderKopie() { const box = $('kopie'), f = fl(), andere = st.floors.fi
   box.innerHTML = `<h3 class="sub">Grundriss übernehmen</h3><p class="small">Dieses Geschoss ist leer. Wände, Öffnungen und Räume eines anderen Geschosses übernehmen, gleiche Lage wie dort.</p><div class="bar"><select id="k-von" aria-label="Quellgeschoss">${andere.map(x => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="btn small" id="k-ok">Übernehmen</button></div>`;
   $('k-ok').onclick = async () => { const q = st.floors.find(x => x.id === $('k-von').value); if (!q) return; if (f.g.waende.length && !(await confirmBox('Wände, Öffnungen und Räume von ' + f.name + ' werden durch die von ' + q.name + ' ersetzt.'))) return;
     st.undo.push({ fid: f.id, s: JSON.stringify({ g: f.g, meta: f.meta }) }); st.redo = [];
-    const g = JSON.parse(JSON.stringify(q.g)); g.oeffnungen = g.oeffnungen.filter(o => !o.geloescht).map(o => { const { quelle, ersetzt, ...r } = o; return { ...r, eigen: true }; });
+    const g = JSON.parse(JSON.stringify(q.g)); g.oeffnungen = g.oeffnungen.filter(o => !o.geloescht).map(o => { const { quelle, ersetzt, ba, ...r } = o; return { ...r, eigen: true }; });
     f.g = g; f.meta = GM.roomsWithMeta(q.g, q.meta).map(r => ({ ...metaVon(q, r), bestandsaufnahmeId: null, soll: null }));
     if (weModus() && f.meta.some(m => m.we)) { const lab = GM.wohneinheiten(st.floors.map(x => ({ id: x.id, g: x.g, meta: x.meta })), weSoll() || 0); st.floors.forEach((x, i) => { const rs = GM.roomsWithMeta(x.g, x.meta); x.meta = rs.map((r, k) => ({ ...metaVon(x, r), we: lab[i][k] || '' })); }); }
     st.dirty = true; scheduleSave(); refresh(true); $('saveinfo').textContent = 'Grundriss von ' + q.name + ' übernommen.'; }; }
@@ -955,9 +955,10 @@ async function draw3d() {
       const mesh = new T.Mesh(new T.BoxGeometry(s1 - s0, zb - za, Math.max(w.t, 20)), m); mesh.position.set(a.x + u[0] * c + S[0] * sh, (za + zb) / 2, a.y + u[1] * c + S[1] * sh); mesh.rotation.y = -Math.atan2(u[1], u[0]); fg.add(mesh); return mesh; };
     const pieceCut = (w, s0, s1, za, zb, m) => { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), u = [(b.x - a.x) / L, (b.y - a.y) / L], ts = w.ts == null ? w.t / 2 : w.ts, tt = Math.max(w.t, 20);
       // Oberkante entlang der Achse: Minimum aus zb und den Dachebenen (stückweise linear), Knicke an Schnittpunkten
-      const at = s => [a.x + u[0] * s, a.y + u[1] * s], lin = DA.ebenen.map(e => { const p0 = at(0), p1 = at(1), v0 = e.a * (p0[0] + off.dx) + e.b * (p0[1] + off.dy) + e.c - e.dz - (D.niveau_mm || 0); return [v0, e.a * u[0] + e.b * u[1]]; });
-      const ss = [s0, s1]; lin.forEach((p, i) => { if (Math.abs(p[1]) > 1e-9) ss.push((zb - p[0]) / p[1]); lin.forEach((q, k) => { if (k > i && Math.abs(p[1] - q[1]) > 1e-9) ss.push((q[0] - p[0]) / (p[1] - q[1])); }); });
-      const top = s => Math.min(zb, ...lin.map(p => p[0] + p[1] * s)), pts = [...new Set(ss.filter(s => s >= s0 && s <= s1).map(s => Math.round(s * 10) / 10))].sort((x, y) => x - y).map(s => [s, Math.max(za, top(s))]);
+      // Oberkante = Dachunterseite (mehrteiliges Dach: Maximum der Teile an Kehlen), Knicke dort, wo die Achse eine Knicklinie der Unterseite kreuzt
+      const at = s => [a.x + u[0] * s, a.y + u[1] * s], nv = D.niveau_mm || 0, p0 = at(0), ss = [s0, s1];
+      for (const [la, lb, lc] of GMIFC.dachLinien(DA, [nv + za, nv + zb])) { const d = la * u[0] + lb * u[1]; if (Math.abs(d) > 1e-12) ss.push(-(la * (p0[0] + off.dx) + lb * (p0[1] + off.dy) + lc) / d); }
+      const top = s => { const q = at(s); return Math.min(zb, GM.dachUnten(DA, q[0] + off.dx, q[1] + off.dy) - nv); }, pts = [...new Set(ss.filter(s => s >= s0 && s <= s1).map(s => Math.round(s * 10) / 10))].sort((x, y) => x - y).map(s => [s, Math.max(za, top(s))]);
       if (!pts.some(q => q[1] > za + 5)) return;
       const sh = new T.Shape([new T.Vector2(s0, za), ...pts.map(q => new T.Vector2(q[0], q[1])), new T.Vector2(s1, za)].filter((v, i, A) => i === 0 || v.distanceTo(A[i - 1]) > 0.5));
       const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth: tt, bevelEnabled: false }), m), S = [-u[1], u[0]], o0 = ts - w.t; ms.matrixAutoUpdate = false;

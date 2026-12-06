@@ -100,14 +100,34 @@
     /* Ausgebautes Dach: Wände und Räume des obersten Geschosses an der Dachunterseite abschneiden (IfcBooleanClippingResult mit
        IfcHalfSpaceSolid, wie Revit und ArchiCAD). body im lokalen System (Ursprung o, Richtung u, IFC-Geschosskoordinaten in m),
        pts = Grundrisspunkte (mm, Modell, schon verschoben), ztop = Oberkante über ±0 (mm). Ergebnis: [Körper, Darstellungstyp] */
-    const CLIP = (body, fi, o, u, pts, ztop) => {
-      if (!DA || DA.bezug !== 'boden' || opts.dachSchnitt === false || DA.geschoss !== fs[fi].id || (DA.teile && DA.teile.length > 1)) return [body]; /* mehrteiliges Dach (Kehlen) ist nicht konvex: kein Halbraum-Schnitt */
-      const use = DA.ebenen.filter(e => pts.some(([x, y]) => e.a * x + e.b * y + e.c - e.dz < ztop - 5)); if (!use.length) return [body];
+    const CLIP = (body, fi, o, u, pts, ztop, ebenen, immer) => {
+      if (!DA || DA.bezug !== 'boden' || opts.dachSchnitt === false || DA.geschoss !== fs[fi].id || (!ebenen && DA.teile && DA.teile.length > 1)) return [body]; /* mehrteiliges Dach: CLIPM */
+      /* nur Ebenen, die über dem Profil irgendwo die Unterseite bilden: Schnitte ohne Wirkung machen Booleschen Kernen Ärger (IfcOpenShell verlor
+         dabei einen vorigen Schnitt). immer: mindestens ein Schnitt (wirkungslose Ebene 1 m über der Oberkante), damit alle Teile eines Körpers gleichartig sind (WR24) */
+      let use = noetigeEbenen(pts, ebenen || DA.ebenen, ztop); if (!use.length) { if (!immer) return [body]; use = [{ a: 0, b: 0, c: ztop + 1000, dz: 0 }]; }
       const X = [u[0], u[1], 0], Y = [-u[1], u[0], 0], loc = v => [dot3(v, X), dot3(v, Y), v[2]]; let r = body;
       for (const e of use) { const [x, y] = pts[0], q = [x / 1000 - o[0], -y / 1000 - o[1], (e.a * x + e.b * y + e.c - e.dz - elev[fi]) / 1000], nn = nrm([-e.a, e.b, 1]);
         const ln = loc(nn), rd = Math.abs(ln[2]) < 0.9 ? nrm([-ln[1], ln[0], 0]) : nrm([ln[2], 0, -ln[0]]), pl = E(`IFCPLANE(${E(`IFCAXIS2PLACEMENT3D(${P3(...loc(q))},${D3(...ln)},${D3(...rd)})`)})`); // Achse und Bezugsrichtung (WR5), Bezugsrichtung senkrecht zur Normalen
         r = E(`IFCBOOLEANCLIPPINGRESULT(.DIFFERENCE.,${r},${E(`IFCHALFSPACESOLID(${pl},.F.)`)})`); }
       return [r, 'Clipping']; };
+    /* Mehrteiliges Dach (L-, T-, U-Grundriss mit Kehlen): die Dachunterseite ist dort das Maximum der Teile (Kehle), also nicht konvex.
+       Profil (lokal, m) in Zellen zerlegen, in denen genau ein Dachteil die Unterseite bildet (Grenzen: Grundrisse der Teile und die
+       Schnittlinien der Dachebenen verschiedener Teile); jede Zelle wird mit den Ebenen ihres Teils abgeschnitten. Die Zellen überlappen
+       sich nicht, das Volumen stimmt. Liegt alles unter einem Teil, bleibt es ein Körper. Ergebnis: [Körper (mehrere durch Komma), Typ, leer] */
+    const CLIPM = (prof, h, fi, o, u, ztop) => {
+      if (!DA || DA.bezug !== 'boden' || opts.dachSchnitt === false || DA.geschoss !== fs[fi].id) return [EX(prof, h, 0), undefined, false];
+      const plan = l => [1000 * (o[0] + l[0] * u[0] - l[1] * u[1]), -1000 * (o[1] + l[0] * u[1] + l[1] * u[0])], boden = ztop - h * 1000;
+      const lin = ([A, Bc, C]) => { const f = l => { const q = plan(l); return A * q[0] + Bc * q[1] + C; }, c0 = f([0, 0]); return [f([1, 0]) - c0, f([0, 1]) - c0, c0]; };
+      const zellen = zerlegen(prof, dachLinien(DA).map(lin), 1e-6); // in jeder Zelle ist die Unterseite eine Ebene: Maximum an den Ecken
+      if (zellen.flat().every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; })) return [null, null, true]; // ganz über der Dachunterseite (Traufe ohne Kniestock)
+      const grob = DA.teile && DA.teile.length > 1 ? zerlegen(prof, teilLinien(DA).map(lin), 1e-6, true) : null; // Zellen je Dachteil (Profil nur an den Teilgrenzen geteilt)
+      if (!DA.teile || DA.teile.length < 2) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop); return [b, t, false]; }
+      const teilVon = Q => { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]), [x, y] = plan(c); let best = null, bz = -Infinity;
+        DA.teile.forEach((T, i) => { if (x < T.fp[0] - 1 || x > T.fp[2] + 1 || y < T.fp[1] - 1 || y > T.fp[3] + 1) return; const z = Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)); if (z > bz) { bz = z; best = i; } }); return best; };
+      const tz = grob.map(teilVon);
+      if (tz.every(t => t != null && t === tz[0])) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop, DA.teile[tz[0]].ebenen); return [b, t, false]; }
+      const items = grob.map((Q, k) => CLIP(EX(ccw(Q), h, 0), fi, o, u, Q.map(plan), ztop, tz[k] == null ? [] : DA.teile[tz[k]].ebenen, true)[0]);
+      return [items.join(','), 'Clipping', false]; };
     fs.forEach((f, fi) => {
       OFF = stp[f.id] ? [stp[f.id].dx, stp[f.id].dy] : [0, 0];
       const g = { knoten: f.knoten || [], waende: f.waende || [], oeffnungen: f.oeffnungen || [] }, N = new Map(g.knoten.map(k => [k.id, k])), H = f.geschossHoehe_mm || 2800, lichte = f.lichteHoehe_mm || H - 300;
@@ -119,16 +139,16 @@
         const ux = dx / Lm, uy = dy / Lm, ts = (w.ts == null ? w.t / 2 : w.ts), x0 = -ea / 1000, x1 = Lm + eb / 1000;
         if (x1 - x0 < 0.005 || ends.links.has(w.id)) continue; // kurzes Stück zwischen zwei Stößen liegt ganz in den durchlaufenden Wänden
         // im Bildschirm liegt die S-Seite rechts der Laufrichtung; nach dem Spiegeln von y ist das lokal −Y
-        const yS = -ts / 1000, yO = (w.t - ts) / 1000, lp = LP(lpS, A[0], A[1], 0, ux, uy);
-        const axis = E(`IFCSHAPEREPRESENTATION(${ctx},'Axis','Curve2D',(${E(`IFCPOLYLINE((${P2(0, 0)},${P2(Lm, 0)}))`)}))`);
-        const ab = [a, b].flatMap(k => [-1, 1].map(sg => [k.x + OFF[0] - uy * sg * w.t, k.y + OFF[1] - ux * sg * w.t])), [wb0, wt] = CLIP(EX([[x0, yS], [x1, yS], [x1, yO], [x0, yO]], H / 1000, 0), fi, A, [ux, uy], ab, elev[fi] + H);
+        const yS = -ts / 1000, yO = (w.t - ts) / 1000;
+        const [wb0, wt, weg] = CLIPM([[x0, yS], [x1, yS], [x1, yO], [x0, yO]], H / 1000, fi, A, [ux, uy], elev[fi] + H); if (weg) continue; // ganz über der Dachunterseite (Traufe ohne Kniestock): keine Wand
+        const lp = LP(lpS, A[0], A[1], 0, ux, uy), axis = E(`IFCSHAPEREPRESENTATION(${ctx},'Axis','Curve2D',(${E(`IFCPOLYLINE((${P2(0, 0)},${P2(Lm, 0)}))`)}))`);
         const wall = E(`IFCWALLSTANDARDCASE(${G('w|' + f.id + '|' + w.id)},${oh},${S((w.ext ? 'Außenwand ' : 'Innenwand ') + CM(w.t) + ' cm')},$,$,${lp},${SH(wb0, axis, wt)},$)`);
         els.push(wall);
         const mu = matOf(w.t, 'POSITIVE', -ts); if (!matRel.has(mu)) matRel.set(mu, []); matRel.get(mu).push(wall);
         PS(wall, 'Pset_WallCommon', [['IsExternal', 'IFCBOOLEAN', B(w.ext)], ['LoadBearing', 'IFCBOOLEAN', B(w.ext)]], 'wc|' + f.id + '|' + w.id);
         if (w.ext) PS(wall, 'Gebaeudemodell', [['Angrenzung', 'IFCLABEL', S(GRENZ[w.grenzt || 'aussen'])]], 'wg|' + f.id + '|' + w.id); // Außenluft, Erdreich, Nachbargebäude, unbeheizt
         for (const o of g.oeffnungen.filter(x => x.wand === w.id)) {
-          const tuer = o.typ === 'innentuer' || o.typ === 'aussentuer' || o.typ === 'wohnungstuer' /* Fenstertür als Fenster: Raumtool 3D führt sie dann als Fenster */, wb = Math.min(o.breite / 1000, Math.max(0.2, x1 - x0 - 0.02)), xa = Math.max(x0 + 0.01, Math.min(x1 - wb - 0.01, o.abstand / 1000)) /* im Wandkörper halten: Wandenden sind an Stößen gekürzt */, zb = (o.brh || 0) / 1000, hh = o.hoehe / 1000, key = f.id + '|' + o.id;
+          const tuer = o.typ === 'innentuer' || o.typ === 'aussentuer' || o.typ === 'wohnungstuer' /* Fenstertür als Fenster: Raumtool 3D führt sie dann als Fenster */, wb = Math.min(o.breite / 1000, Math.max(0.2, x1 - x0 - 0.02)), xa = Math.max(x0 + 0.01, Math.min(x1 - wb - 0.01, o.abstand / 1000)) /* im Wandkörper halten: Wandenden sind an Stößen gekürzt */, zbm = Math.max(0, Math.min(o.brh || 0, H - 110)), zb = zbm / 1000, hh = Math.max(100, Math.min(o.hoehe, H - 10 - zbm)) / 1000, key = f.id + '|' + o.id; // nicht über die Wand hinaus (die Prüfung meldet es)
           const op = E(`IFCOPENINGELEMENT(${G('op|' + key)},${oh},${S('Öffnung')},$,$,${LP(lp, 0, 0, 0)},${SH(EX([[xa, yS - 0.01], [xa + wb, yS - 0.01], [xa + wb, yO + 0.01], [xa, yO + 0.01]], hh, zb))},$)`);
           E(`IFCRELVOIDSELEMENT(${G('rv|' + key)},${oh},$,$,${wall},${op})`);
           const name = { fenster: 'Fenster', fenstertuer: 'Fenstertür', innentuer: 'Innentür', aussentuer: 'Außentür', wohnungstuer: 'Wohnungstür' }[o.typ] || 'Öffnung';
@@ -148,12 +168,13 @@
         const nx = -(b.y - a.y) / L0, ny = (b.x - a.x) / L0, mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
         const side = s => rms.findIndex(r => GM.inPoly([mx + nx * s, my + ny * s], r.kontur));
         const r1 = side(40), r2 = side(-40); if (r1 < 0 || r2 < 0 || r1 === r2) continue;
-        const A = W([a.x, a.y]), Bp = W([b.x, b.y]), Lm = L0 / 1000, ux = (Bp[0] - A[0]) / Lm, uy = (Bp[1] - A[1]) / Lm, lp = LP(lpS, A[0], A[1], 0, ux, uy);
-        const axis = E(`IFCSHAPEREPRESENTATION(${ctx},'Axis','Curve2D',(${E(`IFCPOLYLINE((${P2(0, 0)},${P2(Lm, 0)}))`)}))`);
+        const A = W([a.x, a.y]), Bp = W([b.x, b.y]), Lm = L0 / 1000, ux = (Bp[0] - A[0]) / Lm, uy = (Bp[1] - A[1]) / Lm;
+        const td = (opts.trennDicke || 20) / 1000, tu = (opts.trennUeberstand == null ? 60 : opts.trennUeberstand) / 1000, tr = opts.trennung !== 'virtuell' ? CLIPM([[-tu, -td / 2], [Lm + tu, -td / 2], [Lm + tu, td / 2], [-tu, td / 2]], H / 1000, fi, A, [ux, uy], elev[fi] + H) : null; if (tr && tr[2]) continue;
+        const lp = LP(lpS, A[0], A[1], 0, ux, uy), axis = E(`IFCSHAPEREPRESENTATION(${ctx},'Axis','Curve2D',(${E(`IFCPOLYLINE((${P2(0, 0)},${P2(Lm, 0)}))`)}))`);
         const nm = S('Raumtrennung ' + rms[r1].name + ' / ' + rms[r2].name);
         if (opts.trennung !== 'virtuell') {
           const d = (opts.trennDicke || 20) / 1000, u = (opts.trennUeberstand == null ? 60 : opts.trennUeberstand) / 1000, ex = [a, b].map((k, i) => [k.x + OFF[0] + (i ? 1 : -1) * (b.x - a.x) / L0 * 100, k.y + OFF[1] + (i ? 1 : -1) * (b.y - a.y) / L0 * 100]);
-          const [tb, tt] = CLIP(EX([[-u, -d / 2], [Lm + u, -d / 2], [Lm + u, d / 2], [-u, d / 2]], H / 1000, 0), fi, A, [ux, uy], ex, elev[fi] + H), el = E(`IFCWALLSTANDARDCASE(${G('vt|' + f.id + '|' + w.id)},${oh},${nm},$,${S('Virtuelle Wand')},${lp},${SH(tb, axis, tt)},$)`);
+          const [tb, tt] = tr, el = E(`IFCWALLSTANDARDCASE(${G('vt|' + f.id + '|' + w.id)},${oh},${nm},$,${S('Virtuelle Wand')},${lp},${SH(tb, axis, tt)},$)`);
           els.push(el); const mu = matOf(Math.round(d * 1000), 'POSITIVE', -d * 500); if (!matRel.has(mu)) matRel.set(mu, []); matRel.get(mu).push(el);
           PS(el, 'Pset_WallCommon', [['IsExternal', 'IFCBOOLEAN', B(false)], ['LoadBearing', 'IFCBOOLEAN', B(false)]], 'vc|' + f.id + '|' + w.id);
         } else {
@@ -161,7 +182,7 @@
         }
       }
       for (const r of rms) {
-        raumNr++; const q = ccw(r.kontur.map(W)), key = f.id + '|' + raumNr, [rb, rt] = CLIP(EX(q, (r.hoehe_mm || lichte) / 1000, 0), fi, [0, 0], [1, 0], r.kontur.map(c => [c[0] + OFF[0], c[1] + OFF[1]]), elev[fi] + (r.hoehe_mm || lichte));
+        raumNr++; const q = ccw(r.kontur.map(W)), key = f.id + '|' + raumNr, [rb0, rt, rweg] = CLIPM(q, (r.hoehe_mm || lichte) / 1000, fi, [0, 0], [1, 0], elev[fi] + (r.hoehe_mm || lichte)), rb = rweg ? EX(q, (r.hoehe_mm || lichte) / 1000, 0) : rb0; // Raum ganz in der Dachschräge: ungekürzt, die Prüfung meldet ihn
         const s = E(`IFCSPACE(${G('sp|' + f.id + '|' + (r.bestandsaufnahmeId || r.mitte.join(',')))},${oh},${S(String(raumNr).padStart(2, '0'))},${S(r.nutzung || '')},$,${LP(lpS, 0, 0, 0)},${SH(rb, null, rt)},${S(r.name + (r.beheizt === 'nein' ? ' (unbeheizt)' : r.temp != null ? ' (' + String(r.temp).replace('.', ',') + ' °C)' : ''))},.ELEMENT.,.INTERNAL.,$)`);
         if (r.we) { (WEZ[r.we] ||= []).push(s); PS(s, 'Gebaeudemodell', [['Wohneinheit', 'IFCLABEL', S(r.we)]], 'we|' + key); }
         sp.push(s); if (!r.we) (ZON[r.beheizt === 'nein' ? 'Unbeheizt' : r.temp != null ? 'Beheizt ' + String(r.temp).replace('.', ',') + ' °C' : 'Beheizt'] ||= []).push(s); // Raumtool 3D übernimmt je Raum nur eine Zone (Test 30.11.2026): Räume mit Wohneinheit nur in deren Zone
@@ -282,6 +303,11 @@
         if (schraeg(W.get(ids[i]), W.get(ids[k])) && A < 0.5 * Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Schräge Ecke: Wandenden überlappen ' + (A / 1e6).toFixed(2).replace('.', ',') + ' m² (rechtwinklige Wandenden, für Raumtool unkritisch)', { kind: 'wall', id: ids[i] });
         else if (eckeDicht(W.get(ids[i]), W.get(ids[k])) && A <= 1.1 * Math.max(W.get(ids[i]).t, W.get(ids[k]).t) ** 2) add('info', 'Außenwände zweier Räume überlappen an einer Ecke (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²): an einspringenden Ecken normal und für Raumtool unkritisch, sonst Aufmaß prüfen', { kind: 'wall', id: ids[i] }) // einspringende Ecke: beide Wände decken den Eckblock t × t;
         else add('warn', 'Wände überschneiden sich (' + (A / 1e6).toFixed(2).replace('.', ',') + ' m²)', { kind: 'wall', id: ids[i] }); }
+      // Öffnungen der Bestandsaufnahme, deren Wand beim Bearbeiten weggefallen ist (gelöscht, verschoben, gekürzt): fehlen im Modell
+      { const v = g.oeffnungen.filter(o => o.verloren).length; if (v) add('warn', (v === 1 ? 'Ein Fenster oder eine Tür' : v + ' Fenster oder Türen') + ' aus der Bestandsaufnahme ' + (v === 1 ? 'ist' : 'sind') + ' beim Bearbeiten mit der Wand weggefallen: bei Bedarf neu setzen', null); }
+      // Öffnung reicht über die lichte Höhe (Brüstung + Höhe): sitzt in der Decke, in der IFC auf die Wand gekürzt
+      const lhMax = Math.max(f.lichteHoehe_mm || 0, ...(f.raeume || []).map(r => r.hoehe_mm || 0)) || (f.geschossHoehe_mm || 2800) - 300;
+      for (const o of g.oeffnungen) if (!o.geloescht && (o.brh || 0) + (o.hoehe || 0) > lhMax + 50) add('warn', (/tuer/.test(o.typ || '') && o.typ !== 'fenstertuer' ? 'Tür' : 'Fenster') + ' reicht über die lichte Höhe (Brüstung ' + String(Math.round((o.brh || 0) / 10) / 100).replace('.', ',') + ' + Höhe ' + String(Math.round(o.hoehe / 10) / 100).replace('.', ',') + ' m > ' + String(Math.round(lhMax / 10) / 100).replace('.', ',') + ' m)', { kind: 'open', id: o.id });
       // Öffnungen außerhalb der Wand oder übereinander
       const byW = {};
       for (const o of g.oeffnungen) { if (!o.wand) continue; const r = len[o.wand]; if (!r) { if (!g.waende.some(w => w.id === o.wand && !GM.isHilf(w))) continue; add('warn', 'Öffnung liegt in einem Wandstück ohne Körper', { kind: 'open', id: o.id }); continue; }
@@ -319,9 +345,10 @@
       if (innen.length) out.push({ lv: 'warn', geschoss: f.id, gname: f.name, text: (innen.length === 1 ? 'Eine Außenwand liegt' : innen.length + ' Außenwände liegen') + ' zwischen zwei Räumen: Wandtyp auf Innenwand stellen (Auswahl), sonst zählt sie als Außenfläche', sel: { kind: 'wall', id: innen[0].id } }); }
     // ausgebautes Dach: Räume ohne Stehhöhe unter der Dachfläche (z. B. Flachdach oder flaches Dach ohne Kniestock „ab Boden“)
     if (doc.dach && doc.dach.bezug === 'boden') { const DAx = GM.dach(doc, doc.dach); if (DAx) { const ft = fs.find(f => f.id === DAx.geschoss), o = stp[DAx.geschoss] || { dx: 0, dy: 0 };
-      if (ft) for (const r of GM.roomsWithMeta(ft, ft.raeume || [])) { const k = r.kontur, xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 200; let mx = 0;
-        for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) if (GM.inPoly([x, y], k)) mx = Math.max(mx, GM.dachUnten(DAx, x + o.dx, y + o.dy) - (ft.niveau_mm || 0));
-        if (mx < 1500) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: '„' + r.name + '“ hat unter dem Dach höchstens ' + String(Math.max(0, Math.round(mx / 10)) / 100).replace('.', ',') + ' m Höhe: Kniestock, Neigung oder Dachbezug prüfen', sel: { kind: 'room', mitte: r.mitte } }); } } }
+      if (ft) for (const r of GM.roomsWithMeta(ft, ft.raeume || [])) { let mx = -Infinity; // größte Höhe exakt: die Unterseite ist je Zelle eben, das Maximum liegt an einer Ecke
+        for (const Q of zerlegen(r.kontur.map(q => [q[0] + o.dx, q[1] + o.dy]), dachLinien(DAx), 1)) for (const [x, y] of Q) mx = Math.max(mx, GM.dachUnten(DAx, x, y) - (ft.niveau_mm || 0));
+        if (mx < 1500) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: '„' + r.name + (mx <= 5 ? '“ hat unter dem Dach keine Raumhöhe (im IFC mit voller lichter Höhe)' : '“ hat unter dem Dach höchstens ' + String(Math.round(mx / 10) / 100).replace('.', ',') + ' m Höhe') + ': Kniestock, Neigung oder Dachbezug prüfen', sel: { kind: 'room', mitte: r.mitte } }); }
+      const wi = ft ? wandImDach(doc, DAx) : new Set(); if (wi.size) out.push({ lv: 'info', geschoss: ft.id, gname: ft.name, text: (wi.size === 1 ? 'Eine Wand liegt' : wi.size + ' Wände liegen') + ' ganz im Dachaufbau (Traufe ohne Kniestock): in der IFC ohne Wand, das Dach liegt dort auf dem Boden auf', sel: { kind: 'wall', id: [...wi][0] } }); } }
     // Wohneinheiten gegen die Anzahl laut Bestandsaufnahme
     const soll = doc.objekt && doc.objekt.we, alle = mit.map(f => ({ f, rs: GM.roomsWithMeta(f, f.raeume || []) })), weS = new Set(alle.flatMap(x => x.rs.map(r => r.we).filter(Boolean)));
     if (mit.length && (soll > 1 || weS.size)) { const f0 = mit[0];
@@ -335,7 +362,7 @@
   function einruecken(g) {
     const E = wallEnds(g), N = new Map(g.knoten.map(n => [n.id, n])); let ch = false;
     const os = (g.oeffnungen || []).map(o => { const w = o.wand && g.waende.find(x => x.id === o.wand); if (!w || GM.isHilf(w) || E.links.has(w.id)) return o; const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y), e = E.get(w.id), x0 = -e.a, x1 = L + e.b;
-      if (x1 - x0 < 220 && !o.geloescht) { ch = true; return null; } // Wandstück zu kurz für eine Öffnung (z. B. nach dem Kürzen einer Wand)
+      if (x1 - x0 < 220 && !o.geloescht) { ch = true; return o.quelle || o.ersetzt ? { id: o.id, ersetzt: o.quelle || o.ersetzt, geloescht: true, verloren: true, wand: null } : null; } // Wandstück zu kurz für eine Öffnung (z. B. nach dem Kürzen einer Wand); aus der Bestandsaufnahme: bleibt ausgeblendet (Prüfung)
       const br = Math.round(Math.min(o.breite, Math.max(200, x1 - x0 - 20))), ab = Math.round(Math.max(x0 + 10, Math.min(x1 - br - 10, o.abstand)));
       if (br === o.breite && ab === o.abstand) return o; ch = true; return { ...o, breite: br, abstand: ab }; });
     return ch ? { ...g, oeffnungen: os.filter(Boolean) } : g;
@@ -383,6 +410,45 @@
   const box = P => { const xs = P.map(q => q[0]), ys = P.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
   function schnittFlaeche(A, B) { if (A.b[0] > B.b[2] || B.b[0] > A.b[2] || A.b[1] > B.b[3] || B.b[1] > A.b[3]) return 0; let s = 0; for (const t of A.t) for (const u of B.t) { const q = konvexSchnitt(t, u); if (q.length > 2) s += Math.abs(flA(q)); } return s; }
   const flaechenObjekt = P => ({ P, b: box(P), t: dreiecke(P), A: Math.abs(flA(P)) });
+  /* Dachunterseite stückweise eben: Linien (a·x + b·y + c = 0, Plan in mm), an denen die Unterseite knickt oder springt –
+     gleiche Höhe zweier Dachebenen (First, Grat, Kehle), Grundrisskanten der Dachteile, optional Höhenlinien (Ebene = z).
+     In jeder Zelle einer Zerlegung entlang dieser Linien ist die Unterseite eine Ebene: Integral und Maximum werden exakt. */
+  function dachLinien(DA, hoehen = []) { const E = DA.teile && DA.teile.length > 1 ? DA.teile.flatMap(T => T.ebenen) : DA.ebenen, L = [];
+    for (let i = 0; i < E.length; i++) for (let k = i + 1; k < E.length; k++) { const a = E[i].a - E[k].a, b = E[i].b - E[k].b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push([a, b, (E[i].c - E[i].dz) - (E[k].c - E[k].dz)]); }
+    if (DA.teile && DA.teile.length > 1) DA.teile.forEach(T => L.push([1, 0, -T.fp[0]], [1, 0, -T.fp[2]], [0, 1, -T.fp[1]], [0, 1, -T.fp[3]]));
+    for (const z of hoehen) for (const e of E) if (Math.abs(e.a) + Math.abs(e.b) > 1e-12) L.push([e.a, e.b, e.c - e.dz - z]);
+    return L; }
+  /* Grenzen zwischen Dachteilen: Grundrisse der Teile und Schnittlinien von Ebenen verschiedener Teile (innerhalb einer Zelle bildet
+     immer derselbe Teil die Unterseite) */
+  function teilLinien(DA) { const L = [];
+    DA.teile.forEach((T, i) => DA.teile.forEach((U, k) => { if (k <= i) return; for (const e of T.ebenen) for (const f of U.ebenen) { const a = e.a - f.a, b = e.b - f.b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push([a, b, (e.c - e.dz) - (f.c - f.dz)]); } }));
+    DA.teile.forEach(T => L.push([1, 0, -T.fp[0]], [1, 0, -T.fp[2]], [0, 1, -T.fp[1]], [0, 1, -T.fp[3]])); return L; }
+  /* Ebenen eines Dachteils, die über dem Profil (Plan, mm) irgendwo die Unterseite bilden und unter ztop liegen */
+  function noetigeEbenen(pts, E, ztop) { const z = (e, x, y) => e.a * x + e.b * y + e.c - e.dz, tief = e => pts.some(([x, y]) => z(e, x, y) < ztop - 5);
+    if (E.length < 2) return E.filter(tief); const L = [], ja = new Set();
+    for (let i = 0; i < E.length; i++) for (let k = i + 1; k < E.length; k++) { const a = E[i].a - E[k].a, b = E[i].b - E[k].b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push([a, b, (E[i].c - E[i].dz) - (E[k].c - E[k].dz)]); }
+    for (const Q of zerlegen(pts, L, 1, true)) { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]); let bi = 0;
+      E.forEach((e, i) => { if (z(e, c[0], c[1]) < z(E[bi], c[0], c[1])) bi = i; }); if (Q.some(([x, y]) => z(E[bi], x, y) < ztop - 5)) ja.add(bi); }
+    return E.filter((e, i) => ja.has(i)); }
+  const halbEbene = (P, [a, b, c], sg) => { const o = []; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length], vp = sg * (a * p[0] + b * p[1] + c), vq = sg * (a * q[0] + b * q[1] + c); if (vp >= 0) o.push(p); if ((vp >= 0) !== (vq >= 0)) { const t = vp / (vp - vq); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } } return o; };
+  const konvex = P => { let sg = 0; for (let i = 0; i < P.length; i++) { const k = kr(P[i], P[(i + 1) % P.length], P[(i + 2) % P.length]); if (Math.abs(k) < 1e-12) continue; if (sg && Math.sign(k) !== sg) return false; sg = Math.sign(k); } return true; };
+  /* ganz: ein konvexes Profil nicht erst in Dreiecke teilen (weniger Teilkörper) */
+  function zerlegen(poly, linien, minA, ganz) { let Z = ganz && konvex(poly) ? [poly] : dreiecke(poly); for (const L of linien) Z = Z.flatMap(P => { const bb = box(P), w = Math.max(bb[2] - bb[0], bb[3] - bb[1]); const v = P.map(p => L[0] * p[0] + L[1] * p[1] + L[2]); if (v.every(x => x >= 0) || v.every(x => x <= 0)) return [P]; return [halbEbene(P, L, 1), halbEbene(P, L, -1)].filter(Q => Q.length > 2 && Math.abs(flA(Q)) > minA); }); return Z; }
+  /* Volumen eines Raums unter der Dachunterseite (Plan in mm, Höhen über ±0): ∫ min(h, max(0, Unterseite − Boden)) exakt über Zellen */
+  function volumenUnterDach(kontur, DA, boden, h) { const Z = zerlegen(kontur, dachLinien(DA, [boden, boden + h]), 1); let v = 0;
+    for (const Q of Z) { const c = GM.centroid(Q), A = Math.abs(flA(Q)); v += A * Math.max(0, Math.min(h, GM.dachUnten(DA, c[0], c[1]) - boden)); }
+    return v; } // mm³ (in jeder Zelle linear: Mittelwert = Wert im Flächenschwerpunkt, nicht im Mittel der Ecken)
+
+  /* Wände des ausgebauten Dachgeschosses, die ganz über der Dachunterseite liegen (Traufe ohne Kniestock): ohne Körper, fehlen in der IFC.
+     Ergebnis: Set der Wandkennungen im Dachgeschoss (wie exportIFC) */
+  function wandImDach(doc, DA) { const out = new Set(); if (!DA || DA.bezug !== 'boden') return out; const fs = doc.geschosse || [], f = fs.find(x => x.id === DA.geschoss); if (!f) return out;
+    const iEG = Math.max(0, fs.findIndex(x => /^(eg|erd)/i.test(x.name || ''))), fi = fs.indexOf(f); let boden = f.niveau_mm;
+    if (boden == null) { boden = 0; if (fi >= iEG) for (let i = iEG; i < fi; i++) boden += fs[i].geschossHoehe_mm || 2800; else for (let i = iEG - 1; i >= fi; i--) boden -= fs[i].geschossHoehe_mm || 2800; }
+    const o = GM.stapeln(fs.map(x => ({ id: x.id, name: x.name, lageFrei: x.lageFrei, g: x })))[f.id] || { dx: 0, dy: 0 }, g = { knoten: f.knoten || [], waende: f.waende || [], oeffnungen: [] }, E = wallEnds(g), N = new Map(g.knoten.map(n => [n.id, n])), L0 = dachLinien(DA);
+    for (const w of g.waende) { const a = N.get(w.a), b = N.get(w.b), e = E.get(w.id); if (!a || !b || !e || GM.isHilf(w) || E.links.has(w.id)) continue; const L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 10) continue;
+      const u = [(b.x - a.x) / L, (b.y - a.y) / L], sv = [-u[1], u[0]], ts = w.ts == null ? w.t / 2 : w.ts, P = (k, q, d) => [k.x + o.dx + u[0] * q + sv[0] * d, k.y + o.dy + u[1] * q + sv[1] * d]; // S-Seite: rechts der Laufrichtung (Plan, y nach unten)
+      if (zerlegen([P(a, -e.a, ts), P(b, e.b, ts), P(b, e.b, ts - w.t), P(a, -e.a, ts - w.t)], L0, 1).every(Q => Q.every(([x, y]) => GM.dachUnten(DA, x, y) - boden <= 5))) out.add(w.id); }
+    return out; }
 
   function flaechenListe(doc, opts = {}) {
     const nord = opts.nord || 0, out = [], DA = doc.dach ? GM.dach(doc, doc.dach) : null, fs = doc.geschosse || [];
@@ -412,10 +478,9 @@
             if (hit.w.grenzt === 'erdreich') fe[R] += fo; else sonst.oeff += fo; continue; } // Kellerfenster (Lichtschacht) gehen an Außenluft, Türen zum Treppenhaus/Nachbarn extra
           aw[R] += L * h / 1e6; fe[R] += fo; }
         // Volumen: Raster 100 mm, Höhe bis Decke bzw. Dachunterseite
-        const xs = k.map(q => q[0]), ys = k.map(q => q[1]), sR = 100; let hs = 0, nP = 0; const unter = DA && DA.geschoss === f.id;
-        if (unter) for (let x = Math.min(...xs) + sR / 2; x < Math.max(...xs); x += sR) for (let y = Math.min(...ys) + sR / 2; y < Math.max(...ys); y += sR) { if (!GM.inPoly([x, y], k)) continue;
-          hs += Math.max(0, Math.min(h, GM.dachUnten(DA, x + o.dx, y + o.dy) - (f.niveau_mm || 0))); nP++; }
-        const A = r.flaeche_m2, Vr = A * (nP ? hs / nP : h) / 1000; // genaue Fläche × mittlere Höhe
+        // Volumen: Fläche × lichte Höhe; unter einem ausgebauten Dach (Bezug Boden) exakt bis zur Dachunterseite (Dach „ab Decke“ liegt über der Decke)
+        const unter = DA && DA.bezug === 'boden' && DA.geschoss === f.id, kz = unter ? k.map(c => [c[0] + o.dx, c[1] + o.dy]) : null, vd = unter ? volumenUnterDach(kz, DA, f.niveau_mm || 0, h) : 0, ak = unter ? Math.abs(flA(kz)) : 0;
+        const A = r.flaeche_m2, Vr = unter ? A * (ak ? vd / ak : h) / 1000 : A * h / 1000; // genaue Fläche × mittlere Höhe
         const mr = (f.raeume || []).find(x => x.bestandsaufnahmeId && x.bestandsaufnahmeId === r.bestandsaufnahmeId) || {}; // Angabe der Bestandsaufnahme: Boden/Decke grenzt an
         const L0 = lage.get(f.id), boden = { erdreich: 0, unbeheizt: 0, aussen: 0, raum: 0 }, decke = { unbeheizt: 0, aussen: 0, raum: 0 }, qm = v => v / 1e6;
         if (L0) { const R = flaechenObjekt(k.map(c => [c[0] + o.dx, c[1] + o.dy])), unten = mit[L0.k - 1] && lage.get(mit[L0.k - 1].id), oben = mit[L0.k + 1] && lage.get(mit[L0.k + 1].id), bodenRest = (f.niveau_mm || 0) <= 1000 ? 'erdreich' : 'aussen';
@@ -429,6 +494,6 @@
     const sum = k => rows.reduce((s, r) => s + r[k], 0);
     return '\ufeff' + [kopf.map(z).join(';'), ...rows.map(r => [r.geschoss, r.raum, r.we, r.nutzung, r.beheizt, r.temp, r.flaeche_m2, r.hoehe_m, r.volumen_m3, ...RICHT.map(x => r.aussenwand[x]), ...RICHT.map(x => r.oeffnungen[x]), r.erdreich_m2, r.nachbar_m2, r.unbeheizt_m2, r.oeffnungen_innen_m2, r.boden.erdreich, r.boden.unbeheizt, r.boden.aussen, r.decke.unbeheizt, r.decke.aussen].map(z).join(';')),
       ['Summe', '', '', '', '', '', sum('flaeche_m2'), '', sum('volumen_m3'), ...RICHT.map(x => rows.reduce((s, r) => s + r.aussenwand[x], 0)), ...RICHT.map(x => rows.reduce((s, r) => s + r.oeffnungen[x], 0)), sum('erdreich_m2'), sum('nachbar_m2'), sum('unbeheizt_m2'), sum('oeffnungen_innen_m2'), ...['erdreich', 'unbeheizt', 'aussen'].map(x => rows.reduce((s, r) => s + r.boden[x], 0)), ...['unbeheizt', 'aussen'].map(x => rows.reduce((s, r) => s + r.decke[x], 0))].map(z).join(';')].join('\r\n') + '\r\n'; }
-  const api = { flaechenListe, flaechenCSV, einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid };
+  const api = { flaechenListe, flaechenCSV, einruecken, pruefen, nacharbeit, nacharbeitText, exportIFC, wallEnds, guid, dachLinien, _intern: { dreiecke, zerlegen, dachLinien, volumenUnterDach, schnittFlaeche, flaechenObjekt, wandImDach } };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GMIFC = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

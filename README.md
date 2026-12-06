@@ -213,6 +213,39 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Neuaufbau (Änderung, Geschosswechsel) behält den Zustand. Test: `test/explosion_test.py [Testhaus]` (jedes Teil der Szene hat
   einen Versatz, Reihenfolge der Schichten, nach dem Zusammensetzen 0 mm Abweichung, Taste, schnelles Umschalten, 3D eines Geschosses).
 
+### Ausgebautes Dach im IFC (06.12.2026)
+
+- Mehrteiliges Dach (L-, T-, U-Grundriss mit Kehlen, „ab Boden“): Wände, Räume und Raumtrennungen werden in Zellen geteilt, in
+  denen genau ein Dachteil die Unterseite bildet (`CLIPM`, Grenzen: Grundrisse der Teile und Schnittlinien von Ebenen
+  verschiedener Teile, konvexe Profile ungeteilt); jede Zelle wird mit den Ebenen ihres Teils abgeschnitten. Alle Teilkörper sind
+  `IfcBooleanClippingResult` (Regel WR24; eine Zelle ohne Schnitt bekommt einen wirkungslosen Schnitt 1 m über der Oberkante).
+- Geschnitten wird nur mit Ebenen, die über dem Profil irgendwo die Unterseite bilden (`noetigeEbenen`): ein wirkungsloser dritter
+  Schnitt ließ IfcOpenShell einen vorigen verlieren (Flur 9,6 % zu groß).
+- Wände ganz im Dachaufbau (Traufe ohne Kniestock) fehlen in der IFC (`wandImDach`, Prüfung: Hinweis mit Anzahl); Räume ganz in der
+  Dachschräge gehen ungekürzt hinaus (sonst Raum ohne Körper), die Prüfung warnt („keine Raumhöhe“, exakt statt 20-cm-Raster).
+- Volumen in der Flächenliste exakt unter der Dachunterseite (`volumenUnterDach`, nur Bezug Boden); Öffnungen über der lichten
+  Höhe werden im IFC auf die Wand gekürzt und gemeldet; 3D-Wände enden an der Unterseite des höchsten Dachteils.
+- Test: `test/ifc_zufall_test.py [anzahl] [startwert]` (in `test:ifc` mit 24): Zufallsprojekte × alle Dachformen × Bezug ×
+  Kniestock, mit IfcOpenShell: Schema, jeder Körper mit Ausdehnung, Raumvolumen = Flächenliste (≤ 1 %), keine Überlappung,
+  Unterkante auf OKFF, Öffnungen in der Wand. Lauf 06.12.: 144 Häuser fehlerfrei (davor 6 mit Befund, alle behoben).
+
+### Speichern und Laden (06.12.2026)
+
+- Öffnungen aus der Bestandsaufnahme tragen `ba` (Lage und Maße dort). Beim Laden: dort unverändert → bleibt genau wie
+  gespeichert; nur Maße/Art geändert → Mitte bleibt; dort verschoben oder neu → nach Lage zuordnen; findet sie keine Wand
+  (im Editor verschobene Wand) → in ihrer gespeicherten Wand. Kennungen (Auswahl, IFC-GUID) und Reihenfolge bleiben; verteilt
+  wird nur auf Wänden mit neu zugeordneten Öffnungen (gespeicherte Überlappungen meldet die Prüfung).
+- Beim Bearbeiten bleibt eine Öffnung in ihrer Wand (auch gedreht, gekürzt, geteilt: `rebuild` kennt die Herkunft der Wände),
+  sonst an der nächsten Wand bzw. an ihrer Lage in der Bestandsaufnahme. Fällt ihre Wand weg, wird sie als „weggefallen“
+  ausgeblendet (kommt beim Laden nicht zurück; Prüfung: „mit der Wand weggefallen“). Gelöschte Öffnungen bleiben nach weiteren
+  Wandänderungen ausgeblendet (vorher kamen sie beim nächsten Laden zurück).
+- Raumdaten: Zuordnung zuerst über die Innenkontur, dann über die Achsfläche (vorher wechselte ein kleiner Raum mit Wand-Material
+  außen bei jedem Speichern den Namen).
+- Test: `test/speichern_fuzz.test.js [projekte] [startwert] [schritte]` (in `npm test` mit 120 × 15): Zufallsprojekte, zufällige
+  Bearbeitungen und Raumdaten, speichern (kompakt, JSON) und laden → Wände, Öffnungen, Räume, Flächenliste und IFC gleich; zweites
+  Speichern ändert nichts; geänderte Bestandsaufnahme (Raumname, Fenstermaß, gelöschtes Fenster, Geometrie) wird richtig
+  übernommen bzw. gemeldet. Lauf 06.12.: 760 Projekte mit 12–30 Bearbeitungen fehlerfrei.
+
 ### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,
@@ -222,7 +255,7 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Räume/Prüfung/Flächenliste/Dach/IFC ohne Ausnahme und ohne NaN, IFC mit web-ifc lesbar; `FUZZ_IFC_DIR` schreibt die IFC mit).
   Lauf 30.11.: Startwerte 1–60 mit 600–900 Schritten fehlerfrei.
 - `npm run test:ui` (Playwright): Seite, lokal, Bedienung, Speichern, Planunterlage, Drucken, Ansichten (hell/dunkel,
-  1440/1024/390 px, kein Überlauf), Leistung, Monkey (`test/monkey_test.py [aktionen] [startwert] [Beispiel|BA_MFH20]`:
+  1440/1024/390 px, kein Überlauf), Leistung, Monkey (`test/monkey_test.py [aktionen] [startwert] [Beispiel|BA_MFH20|Zufall<n>]`, auch Explosion:
   zufällige Klicks, Tasten, Ziehen, Rechtsklick-Befehle, Felder und Knöpfe in allen Reitern; keine Seitenfehler, Modell gültig,
   Rückgängig bis zum Anfang ergibt das Ausgangsmodell; Rückgängig-Speicher 200 Schritte).
   Barrierefreiheit (`test/a11y_test.py [--dunkel]`, axe-core 4 in `/tmp/nm`: WCAG 2.1 A/AA, Stufen serious/critical, alle

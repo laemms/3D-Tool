@@ -8,18 +8,19 @@ os.makedirs('/tmp/ifci', exist_ok=True)
 subprocess.run(['node', '-e', r"""
 global.GM = require('/home/claude/3d-tool/src/core.js'); const I = require('/home/claude/3d-tool/src/ifc.js'), fs = require('fs'), { haeuser } = require('/home/claude/3d-tool/tools/testhaeuser.js'), { baMfh } = require('/home/claude/3d-tool/tools/ba_mfh.js'), { baZufall } = require('/home/claude/3d-tool/tools/ba_zufall.js');
 const GR = { aussen: 'Außenluft', erdreich: 'Erdreich', nachbar: 'Nachbargebäude', unbeheizt: 'unbeheizter Bereich' };
-function erwartung(d) { const pid = d.id || 'projekt', G = k => I.guid(pid + '|' + k).replace(/'/g, ''), st = [], walls = [], ops = [], sp = [];
+function erwartung(d) { const pid = d.id || 'projekt', G = k => I.guid(pid + '|' + k).replace(/'/g, ''), st = [], walls = [], ops = [], sp = [], imDach = [];
+  const DA = d.dach ? GM.dach(d, d.dach) : null, weg = I._intern.wandImDach(d, DA); // ganz im Dachaufbau (Prüfung meldet sie): nicht in der IFC
   const nf = v => String(v).replace('.', ',');
   for (const f of d.geschosse) { const g = { knoten: f.knoten, waende: f.waende, oeffnungen: f.oeffnungen }; if (!g.waende.some(w => !GM.isHilf(w))) continue;
     st.push({ guid: G('st|' + f.id), name: f.name, elev: (f.niveau_mm || 0) / 1000 }); const E = I.wallEnds(g), N = new Map(g.knoten.map(n => [n.id, n]));
-    for (const w of g.waende) { if (GM.isHilf(w) || E.links.has(w.id)) continue; const L = Math.hypot(N.get(w.b).x - N.get(w.a).x, N.get(w.b).y - N.get(w.a).y);
+    for (const w of g.waende) { if (GM.isHilf(w) || E.links.has(w.id)) continue; if (DA && f.id === DA.geschoss && weg.has(w.id)) { imDach.push(G('w|' + f.id + '|' + w.id)); continue; } const L = Math.hypot(N.get(w.b).x - N.get(w.a).x, N.get(w.b).y - N.get(w.a).y);
       walls.push({ guid: G('w|' + f.id + '|' + w.id), ext: !!w.ext, grenzt: w.ext ? GR[w.grenzt || 'aussen'] : null, t: w.t / 1000, L, st: G('st|' + f.id) });
       for (const o of g.oeffnungen.filter(x => x.wand === w.id && !x.geloescht)) { const tuer = ['innentuer', 'aussentuer', 'wohnungstuer'].includes(o.typ);
         ops.push({ guid: G('fi|' + f.id + '|' + o.id), cls: tuer ? 'IfcDoor' : 'IfcWindow', breite: o.breite / 1000, hoehe: o.hoehe / 1000, aussen: o.typ !== 'innentuer' && o.typ !== 'wohnungstuer', wand: G('w|' + f.id + '|' + w.id) }); } }
     for (const r of GM.roomsWithMeta(g, f.raeume || [])) { const zone = r.we ? r.we : r.beheizt === 'nein' ? 'Unbeheizt' : r.temp != null ? 'Beheizt ' + nf(r.temp) + ' °C' : 'Beheizt';
       sp.push({ guid: G('sp|' + f.id + '|' + (r.bestandsaufnahmeId || r.mitte.join(','))), nutzung: r.nutzung || '', lang: r.name + (r.beheizt === 'nein' ? ' (unbeheizt)' : r.temp != null ? ' (' + nf(r.temp) + ' °C)' : ''),
         temp: r.beheizt === 'nein' || r.temp == null ? null : Number(r.temp), we: r.we || null, zone, st: G('st|' + f.id) }); } }
-  return { st, walls, ops, sp }; }
+  return { st, walls, ops, sp, imDach }; }
 const out = (n, d) => { fs.writeFileSync('/tmp/ifci/' + n + '.ifc', I.exportIFC(d, { zeit: 0 })); fs.writeFileSync('/tmp/ifci/' + n + '.json', JSON.stringify(erwartung(d))); };
 for (const k in haeuser) out(k, haeuser[k]());
 const ausBA = (n, p) => { const fl = GM.floorsFromBA(p); fl.forEach(f => { f.g = I.einruecken(f.g); }); out(n, GM.modelDoc(p, fl, 4, GM.dachStandard(p))); };
@@ -47,6 +48,7 @@ for f in sorted(x for x in os.listdir('/tmp/ifci') if x.endswith('.ifc')):
     for g in ws:
         if g not in exp_w and ws[g].Name and not ws[g].Name.startswith('Trennwand'): F.append('Wand %s nicht im Modell (%s)' % (g, ws[g].Name))
     fehlen = [w for w in e['walls'] if w['guid'] not in ws]
+    if any(g in ws for g in e.get('imDach', [])): F.append('Wand ganz im Dachaufbau trotzdem in der IFC')
     if any(w['L'] > 60 for w in fehlen): F.append('%d Wände fehlen in der IFC (längste %.0f mm)' % (len(fehlen), max(w['L'] for w in fehlen)))
     for w in e['walls']:
         x = ws.get(w['guid'])

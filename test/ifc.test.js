@@ -113,7 +113,7 @@ assert.strictEqual(exportIFC(model, { zeit: Date.UTC(2026, 10, 25), bearbeiter: 
         const t = exportIFC(doc), DA = GM.dach(doc, doc.dach), Lx = {}; assert.strictEqual(n(t, /\.ROOF\.\)/g), DA.flaechen.length, 'L: Dachplatten');
         t.split(/\r?\n/).forEach(l => { const m = /^#(\d+)=(.*);$/.exec(l); if (m) Lx[m[1]] = m[2]; });
         for (const id in Lx) { const m = /^IFCARBITRARYCLOSEDPROFILEDEF\(\.AREA\.,\$,#(\d+)\)/.exec(Lx[id]); if (!m) continue; const pts = Lx[m[1]].match(/#\d+/g).slice(0, -1).map(r => Lx[r.slice(1)].match(/-?[\d.]+(E-?\d+)?/g).map(Number)); assert.ok(!crossing(pts), 'L ' + form + ': Profil überschneidet sich'); }
-        if (bezug === 'boden') assert.ok(n(t, /'Oberste Geschossdecke/g) >= 1 && !/IFCBOOLEANCLIPPINGRESULT/.test(t), 'L ausgebaut: Kehlbalkenlage je Teil, kein Halbraum-Schnitt'); } }
+        if (bezug === 'boden') assert.ok(n(t, /'Oberste Geschossdecke/g) >= 1 && /IFCBOOLEANCLIPPINGRESULT/.test(t), 'L ausgebaut: Kehlbalkenlage je Teil, Wände und Räume je Dachteil abgeschnitten (seit 06.12.2026)'); } }
     console.log('ok  Profile ohne Selbstüberschneidung (alle Dachformen, L-Grundriss)'); }
   { const { pruefen } = require('../src/ifc.js'), w1 = o.waende.find(w => w.ext && !GM.isHilf(w)), fen = { id: 'f', wand: w1.id, typ: 'fenster', abstand: 1000, breite: 1000, hoehe: 1200, brh: 900 };
     const mk = bezug => ({ id: 't', geschosse: [{ ...o, oeffnungen: [fen], niveau_mm: 0, geschossHoehe_mm: 2800, rohdecke_mm: 250 }], dach: { form: 'walm', neigung: 45, kniestock: 1000, ueberTraufe: 400, dicke: 250, bezug } });

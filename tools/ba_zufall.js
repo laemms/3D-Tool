@@ -83,20 +83,23 @@ function baZufall(seed, opt = {}) {
         segs, boden: { grenzt: '', bauteilId: '' }, decke: { grenzt: '', bauteilId: '' }, hk: [], fbh: {}, fotos: [], notiz: '', _r: r }; });
     // Nachbar-Kennungen und Öffnungen
     raeume.forEach(q => q.segs.forEach(s => { if (s._nb) { const o = raeume.find(x => x._r === s._nb); s.nachbarId = o ? o.id : ''; } }));
+    // Höhen aus eigener Zahlenfolge (die Grundrisse früherer Startwerte bleiben gleich, an ihnen gefundene Fehler wiederholbar)
+    const R2 = rng(seed * 7919 + gs.indexOf(gid) + 1), gh = Math.round((gid === 'kg' ? 2400 + R2() * 300 : 2650 + R2() * 450) / 10) / 100, lh = Math.round((gh - 0.2 - R2() * 0.1) * 100) / 100; // lichte Höhe ≥ 2,10 m (Keller)
     const tueren = new Set(); let haustuer = gid !== 'eg';
     raeume.forEach(q => q.segs.forEach((s, k) => { const L = s.len;
       if (!s._nb && (s.grenzt === 'aussen' || s.grenzt === 'erdreich') && L >= 0.9 && !(gid === 'kg' && s.grenzt === 'erdreich' && chance(0.6))) {
         if (!haustuer && /Diele|Flur/.test(q.name) && L >= 1.4) { s.oeffnungen.push({ id: uid(), typ: 'aussentuer', b: 1.01, h: 2.135, bruest: 0, anz: 1, abst: null, bauteilId: '' }); haustuer = true; }
         const n = Math.min(3, Math.floor(L / 1.6)); for (let j = 0; j < n; j++) { if (!chance(0.6)) continue; const ft = q.nutzung === 'Wohnen' && chance(0.4) && gid !== 'kg', b = ft ? pick([0.885, 1.01, 1.76]) : pick([0.6, 0.885, 1.01, 1.26, 1.51]);
           const anz = !ft && chance(0.15) ? 2 : 1, frei = L - s.oeffnungen.reduce((a, o) => a + o.b * (o.anz || 1) + 0.2, 0) - 0.2 - (s._seite ? 0 : AW / 1000); if (b * anz > frei) continue; // an der einspringenden Ecke steht die Außenwand des Nachbarraums
-          s.oeffnungen.push({ id: uid(), typ: ft ? 'fenstertuer' : 'fenster', b, h: ft ? 2.135 : pick([1.01, 1.26, 1.385, 1.51]), bruest: ft ? 0 : gid === 'kg' ? 1.5 : pick([0.5, 0.75, 0.9, 1.0]), anz, abst: null, bauteilId: '' }); } }
+          const hf = ft ? 2.135 : gid === 'kg' ? pick([0.5, 0.625, 0.75]) : pick([1.01, 1.26, 1.385, 1.51]), bf = ft ? 0 : gid === 'kg' ? Math.round((lh - 0.15 - hf) * 100) / 100 : Math.max(0.3, Math.min(pick([0.5, 0.75, 0.9, 1.0]), Math.round((lh - 0.1 - hf) * 100) / 100)); // Oberkante unter der Decke
+          s.oeffnungen.push({ id: uid(), typ: ft ? 'fenstertuer' : 'fenster', b, h: hf, bruest: bf, anz, abst: null, bauteilId: '' }); } }
       if (s._nb && L >= 1.0) { const o = raeume.find(x => x._r === s._nb), key = [q.id, o.id].sort().join('|'); if (!tueren.has(key) && chance(0.7)) { tueren.add(key);
         const b = pick([0.76, 0.76, 0.885, 1.01]), ov = s._ov || [0, L], fest = ov[1] - ov[0] >= b + 0.3 && chance(0.3); // fester Abstand nur im Abschnitt am Nachbarraum
-        if (b + 0.2 <= ov[1] - ov[0]) s.oeffnungen.push({ id: uid(), typ: 'innentuer', b, h: 2.01, bruest: 0, anz: 1, abst: fest ? Math.round((ov[0] + 0.1 + rnd() * (ov[1] - ov[0] - b - 0.2)) * 100) / 100 : null, bauteilId: '' }); } } }));
+        if (b + 0.2 <= ov[1] - ov[0]) s.oeffnungen.push({ id: uid(), typ: 'innentuer', b, h: Math.min(2.01, lh - 0.05), bruest: 0, anz: 1, abst: fest ? Math.round((ov[0] + 0.1 + rnd() * (ov[1] - ov[0] - b - 0.2)) * 100) / 100 : null, bauteilId: '' }); } } }));
     // Aufmaß-Rauschen: Lage und Maße der Räume bis ±15 mm, Räume bleiben geschlossen (Rechtecke: Breite/Höhe je Seitenpaar)
     if (opt.rauschen) raeume.forEach(q => { q.x = Math.round((q.x + (rnd() - 0.5) * 0.03) * 1000) / 1000; q.y = Math.round((q.y + (rnd() - 0.5) * 0.03) * 1000) / 1000;
       if (q.segs.length === 4 && q.segs.every(s => s.dir % 90 === 0)) { const dw = Math.round((rnd() - 0.5) * 20) / 1000, dh = Math.round((rnd() - 0.5) * 20) / 1000; q.segs[0].len += dw; q.segs[2].len += dw; q.segs[1].len += dh; q.segs[3].len += dh; } });
-    const gh = gid === 'kg' ? ri(2300, 2700) / 1000 : ri(2650, 3100) / 1000, lh = Math.round((gh - ri(200, 350) / 1000) * 1000) / 1000;
+    ri(2300, 2700); ri(200, 350); // Platzhalter: hier lagen früher die Höhen in der Hauptfolge
     info.geschosse[gid] = { umriss: [X0, Y0, X1, Y1], versatz, entfernt: !!entfernt, schraeg, lRaum, raeume: raeume.map(q => ({ id: q.id, poly: q._r.poly, segs: q.segs.map(s => ({ seite: s._seite, nb: !!s._nb, grenzt: s.grenzt, len: s.len, dicke: s.dicke })), hoehe: q.hoehe })), lh };
     raeume.forEach(q => { delete q._r; q.segs.forEach(s => { delete s._seite; delete s._nb; delete s._ov; }); });
     return { id: gid, name: { kg: 'KG', eg: 'EG', og1: 'OG', og2: 'DG' }[gid], geschossHoehe: gh, hoehe: lh, raeume };

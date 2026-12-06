@@ -1,11 +1,13 @@
 """Oberflächen-Monkey-Test: zufällige Klicks, Tasten, Ziehen und Rechtsklicks in allen Werkzeugen, Ansichten und Reitern
    (fester Startwert, wiederholbar). Keine Seitenfehler; danach alles Rückgängig → Ausgangsmodell; Modell bleibt gültig.
-   python3 test/monkey_test.py [schritte] [startwert] [Beispiel|BA_MFH20]"""
+   python3 test/monkey_test.py [schritte] [startwert] [Beispiel|BA_MFH20|Zufall<n>]"""
 import json, random, subprocess, sys
 from playwright.sync_api import sync_playwright
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 300; SEED = int(sys.argv[2]) if len(sys.argv) > 2 else 1; FALL = sys.argv[3] if len(sys.argv) > 3 else 'Beispiel'
 rnd = random.Random(SEED)
-proj = json.load(open('/home/claude/3d-tool/fixtures/beispiel.json')) if FALL == 'Beispiel' else json.loads(subprocess.check_output(['node', '/home/claude/3d-tool/tools/perf_fixture.js', FALL]))['projekt']
+proj = json.load(open('/home/claude/3d-tool/fixtures/beispiel.json')) if FALL == 'Beispiel' else \
+    json.loads(subprocess.check_output(['node', '-e', "process.stdout.write(JSON.stringify(require('/home/claude/3d-tool/tools/ba_zufall.js').baZufall(+process.argv[1]).p))", FALL[6:]])) if FALL.startswith('Zufall') else \
+    json.loads(subprocess.check_output(['node', '/home/claude/3d-tool/tools/perf_fixture.js', FALL]))['projekt']
 mock = r"""window.claude={use:async n=>{ if(n==='mcp') return {callTool:async(s,t,a)=>t==='list_allowed_directories'?{content:[{type:'text',text:'Allowed directories:\nC:\\x'}]}:{}}; if(n!=='db') return null; return { collection:c=>({get:async()=>({docs:c==='projekte'?[{data:()=>(%s)}]:[]})}), doc:p=>({set:async()=>{}, get:async()=>({exists:false})}) };}};
 window.print=()=>{}; HTMLDialogElement.prototype.showModal=function(){ this.setAttribute('open',''); };""" % json.dumps(proj)
 GUELTIG = """(() => { const fehler = []; for (const f of __gm.st.floors) { const g = f.g, N = new Map(g.knoten.map(n => [n.id, n])), W = new Map(g.waende.map(w => [w.id, w]));
@@ -58,7 +60,7 @@ with sync_playwright() as pw:
                     if pg.is_visible('#dlg'): pg.click(rnd.choice(['#dlg-yes', '#dlg-no']))
                     if pg.is_visible('#keys'): pg.click('#keys-zu')
                 tu('knopf', knopf)
-            elif a < 0.88: tu('ansicht', lambda: pg.click(rnd.choice(['#v2d', '#v3d', '#vhaus', '#v2d'])))
+            elif a < 0.88: tu('ansicht', lambda: pg.click(rnd.choice(['#v2d', '#v3d', '#vhaus', '#v2d', '#explode'] if pg.is_visible('#explode') else ['#v2d', '#v3d', '#vhaus', '#v2d'])))  # mit Explosionszeichnung
             elif a < 0.92: tu('geschoss', lambda: pg.locator('#floors button').nth(rnd.randrange(pg.locator('#floors button').count())).click())
             elif a < 0.96: tu('zoom', lambda: (pg.mouse.move(*punkt()), pg.mouse.wheel(0, rnd.choice([-300, 300]))))
             else: tu('werkzeug', lambda: pg.click(rnd.choice(['#t-sel', '#t-wall', '#t-open', '#undo', '#redo'])))
