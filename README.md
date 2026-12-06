@@ -267,6 +267,24 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Korrekturen 600 bearbeitete Häuser (20–40 Bearbeitungen) und 144 unbearbeitete fehlerfrei; Speichern/Laden 700 weitere Projekte
   mit 20–35 Bearbeitungen (gefunden: Öffnungsbreite beim Laden 331,98 statt 332 mm).
 
+### Bedienung (06.12.2026 abends)
+
+- Ohne Projekt: Karte in der Mitte erklärt, woher Projekte kommen (Bestandsaufnahme, Auftrag nach Plänen), IFC und Ansichten
+  sind gedimmt. Vorher leere Fläche.
+- Speichern: automatisch ohne Meldung (Stand oben in der Kopfzeile); die Lademeldung bleibt stehen. „Jetzt speichern“ meldet kurz
+  „Gespeichert, 19:50 Uhr.“ statt „Gespeichert unter modell/…“.
+- Ohne Auswahl: Geschoss-Übersicht (Räume, Fläche, offene Punkte als Link zur Prüfung) und die Bedienung als kurze Liste mit Tasten;
+  im Wand- und Öffnungswerkzeug deren Bedienung.
+- Prüfung: gleichartige Hinweise als eine Zeile („3 Stellen: …“), aufklappbar; Ablauf-Schritte führen zum Reiter (Dach, Räume,
+  Datei) bzw. starten den Export.
+- Felder aus der Bestandsaufnahme (Raumname, Nutzung, Temperatur) sehen gesperrt aus; Dach-Auswahl mit kurzen Texten
+  („Dachraum: kalt / ausgebaut“).
+- Grenzen: Dachneigung ≤ 75°, Kniestock ≤ 3 m, Überstände ≤ 2 m, Dachaufbau ≤ 1 m, Wandlänge ≤ 200 m, Parallelverschiebung ≤ 50 m;
+  zu große Werte werden begrenzt bzw. abgewiesen und gemeldet (vorher Kniestock 1 km, Wand 100 km möglich).
+- Export: Ist weder der Übergabeordner noch der Download der Claude-App erreichbar, bietet der Browser die IFC direkt an.
+- Tests: `test/ux_test.py` (Leer-Start, Speichermeldung, gesperrte Felder, Prüfungsgruppen, Ablauf, Dach-Texte passen) und
+  `test/eingabe_test.py` (alle Eingabefelder mit Text, negativ, null, riesig, Komma/Punkt: kein NaN, Werte in Grenzen), beide in `test:ui`.
+
 ### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,

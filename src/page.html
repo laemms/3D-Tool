@@ -82,6 +82,10 @@ button:disabled{opacity:.35;cursor:default}
 .hint{position:fixed;z-index:2;bottom:20px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));font-size:12.5px;color:var(--mute);pointer-events:none;white-space:nowrap;max-width:calc(100vw - var(--pw) - 340px);overflow:hidden;text-overflow:ellipsis}
 .note{position:fixed;z-index:4;bottom:48px;left:50%;transform:translateX(calc(-50% - var(--pw) / 2));padding:10px 14px;font-size:14px;max-width:min(560px,calc(100vw - var(--pw) - 120px))}
 .note:empty{display:none}
+body.ohne-projekt #ifc,body.ohne-projekt .views,body.ohne-projekt #zoombox{opacity:.35;pointer-events:none}
+.leer{left:50%;top:38%;transform:translate(calc(-50% - var(--pw) / 2),-50%);width:min(440px,calc(100vw - var(--pw) - 60px));padding:22px 24px}.leer h2{margin:0 0 8px;font-size:18px}.leer p{margin:0 0 14px;color:var(--mute);font-size:14px;line-height:1.5}
+@media (max-width:760px){.leer{left:12px;right:12px;width:auto;transform:none;top:120px}}
+.pane input:disabled,.pane select:disabled,.opts input:disabled,.opts select:disabled,input:disabled,select:disabled{background:var(--paper);color:var(--mute);border-color:transparent;cursor:not-allowed}
 .note button{margin-left:8px}
 
 /* Seitenleiste */
@@ -128,6 +132,7 @@ tr.on td{background:var(--soft)}
   .blatt header b{font-size:13pt}.blatt footer{display:flex;justify-content:space-between;font-size:8pt;color:#444;margin-top:3mm}.blatt svg{display:block;margin:0 auto}}
 .ablauf{list-style:none;margin:0 0 18px;padding:0;display:grid;gap:2px}.ablauf li{display:grid;grid-template-columns:22px 1fr;gap:8px;padding:6px 0;font-size:14px;align-items:start}
 .ablauf li b{font-weight:600;color:var(--ink)}.ablauf li span{color:var(--mute);font-size:13px;display:block}.ablauf i{font-style:normal;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700;margin-top:1px}
+.ablauf li.geh{cursor:pointer;border-radius:8px}.ablauf li.geh:hover b,.ablauf li.geh:focus-visible b{color:var(--accent);text-decoration:underline}.ablauf li.geh:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .ablauf .ok i{background:var(--soft);color:var(--accent)}.ablauf .offen i{background:#fbeedd;color:#a1561a}.ablauf .info i{background:var(--paper);color:var(--mute)}
 .btn.small{min-height:32px;font-size:13px;padding:0 11px}
 .werow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--paper)}
@@ -142,6 +147,10 @@ tr:last-child td{border-bottom:0;font-weight:700}
 .pr:hover{background:var(--paper)!important}
 .pr b{flex:0 0 2.4em;font-weight:700;font-size:12.5px;color:var(--mute)}
 .pr span{flex:1;min-width:0;white-space:normal;font-size:14px}
+.hilfe{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;margin:12px 0 0;font-size:13.5px}.hilfe dt{color:var(--ink);font-weight:600;white-space:nowrap}.hilfe dd{margin:0;color:var(--mute)}
+kbd{font:inherit;font-size:12px;font-weight:600;padding:1px 6px;border:1px solid var(--line2);border-bottom-width:2px;border-radius:5px;background:var(--surface)}
+.linkbtn{border:0!important;background:none!important;padding:0!important;min-height:0!important;color:var(--accent);font-weight:600;cursor:pointer;text-decoration:underline;font-size:inherit!important}
+.pr.gruppe u{color:var(--accent);text-decoration:none;font-weight:600;white-space:nowrap}.pr.teil{padding-left:18px!important;border-top:0!important}.pr.teil span{font-size:13px;color:var(--mute)}
 .pr.warn{color:inherit}.pr.warn span::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--warn);margin-right:7px;vertical-align:1px}
 .stand{margin-top:22px;font-size:12px;color:var(--mute)}
 .pane h3.sub{font-size:14.5px;font-weight:700;margin:22px 0 4px}
@@ -231,6 +240,7 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
 <div class="float zoom" id="zoombox"><button id="z-in" aria-label="Vergrößern" title="Vergrößern"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button id="z-out" aria-label="Verkleinern" title="Verkleinern"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="z-fit" aria-label="Ganzen Grundriss zeigen" title="Ganzen Grundriss zeigen (F)"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
 <div class="float explo" id="explobox" hidden><button id="explode" aria-pressed="false" title="Explosionszeichnung: alle Bauteile auseinanderziehen (E)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 9.5h5v5h-5zM4 4l3.5 3.5M20 4l-3.5 3.5M4 20l3.5-3.5M20 20l-3.5-3.5M4 4h3M4 4v3M20 4h-3M20 4v3M4 20h3M4 20v-3M20 20h-3M20 20v-3"/></svg><span id="explode-t">Explosion</span></button></div>
 <div class="hint" id="hint"></div>
+<div class="float leer" id="leerkarte" hidden><h2>Noch kein Projekt</h2><p id="leer-text"></p><div class="bar"><button class="pri" id="leer-neu">Neu laden</button></div></div>
 <p class="float note msg" id="saveinfo" role="status"></p>
 <aside class="float panel" id="panel">
   <div class="tabs" role="tablist" aria-label="Seitenleiste">
@@ -248,8 +258,8 @@ dialog button.pri{background:var(--accent);color:light-dark(#fff,#04140d);border
       <label for="d-ut">Überstand Traufe cm</label><input id="d-ut" inputmode="decimal">
       <label for="d-uo">Überstand Ortgang cm</label><input id="d-uo" inputmode="decimal">
       <label for="d-dicke">Dachaufbau cm</label><input id="d-dicke" inputmode="decimal">
-      <label for="d-teile">Grundriss</label><select id="d-teile"><option value="auto">in Rechtecke zerlegen (L, T, U, Anbauten)</option><option value="rechteck">ein Rechteck um alles</option></select>
-      <label for="d-bezug">Dach sitzt</label><select id="d-bezug"><option value="decke">auf der obersten Geschossdecke (kalter Dachraum)</option><option value="boden">auf dem obersten Geschoss (ausgebautes Dach)</option></select>
+      <label for="d-teile">Grundriss</label><select id="d-teile"><option value="auto">je Gebäudeteil (L, T, U, Anbau)</option><option value="rechteck">ein Rechteck um alles</option></select>
+      <label for="d-bezug">Dachraum</label><select id="d-bezug"><option value="decke">kalt (Dach auf oberster Decke)</option><option value="boden">ausgebaut (Räume im Dach)</option></select>
     </div>
     <p class="small" id="d-info"></p>
     <h3 class="sub">Dachfenster</h3>
@@ -330,7 +340,12 @@ function loadLocal(keep) {
 function fillProjects(keep) {
   const ids = Object.keys(st.projects).sort((a, b) => (a === 'beispiel' ? 1 : b === 'beispiel' ? -1 : (st.projects[b].geaendert || 0) - (st.projects[a].geaendert || 0)));
   $('proj').innerHTML = ids.map(id => `<option value="${esc(id)}">${esc(st.projects[id].name || id)}</option>`).join('');
-  if (!ids.length) { $('rooms').innerHTML = '<p class="small">Keine Projekte gefunden. Öffne zuerst das Bestandsaufnahme-Tool aus demselben Ordner und lege dort ein Projekt an.</p>'; return; }
+  // ohne Projekt: Karte in der Mitte sagt, woher Projekte kommen (statt leerer Fläche)
+  $('leerkarte').hidden = !!ids.length; document.body.classList.toggle('ohne-projekt', !ids.length);
+  if (!ids.length) { const t = st.local ? 'Projekte kommen aus der Bestandsaufnahme auf diesem Gerät: das Bestandsaufnahme-Tool aus demselben Ordner öffnen und dort ein Projekt mit seinen Geschossen anlegen. Es erscheint hier von selbst.'
+      : 'Projekte kommen aus der Bestandsaufnahme: dort ein Projekt mit seinen Geschossen anlegen, dann hier „Neu laden“.';
+    $('leer-text').textContent = t + ' Für einen Auftrag nach Plänen reicht ein Projekt mit Geschossen ohne Räume: hier den Plan laden (Reiter Datei) und die Wände nachzeichnen.';
+    $('rooms').innerHTML = '<p class="small">Noch kein Projekt.</p>'; return; }
   if (keep && st.pid && st.projects[st.pid]) { $('proj').value = st.pid; return; }
   selectProject(ids[0]);
 }
@@ -344,7 +359,7 @@ function selectProject(pid) {
   st.fid = (fs.find(f => /^(eg|erd)/i.test(f.name)) || fs[0] || st.floors[0] || {}).id;
   st.undo = []; st.redo = []; st.sel = null; st.chain = null; st.vw = null;
   $('floors').innerHTML = st.floors.map(f => `<button data-f="${esc(f.id)}" aria-pressed="${f.id === st.fid}">${esc(f.name)}</button>`).join('');
-  $('saveinfo').textContent = m && m.version >= MODEL_VERSION ? 'Gespeichertes Modell geladen (' + new Date(m.geaendert || 0).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ').' : 'Aus der Bestandsaufnahme übernommen, noch nicht gespeichert.';
+  $('saveinfo').textContent = m && m.version >= MODEL_VERSION ? 'Gespeichertes Modell geladen (' + new Date(m.geaendert || 0).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) + ').' : 'Aus der Bestandsaufnahme übernommen.';
   st.floors.forEach(f => { f.g = GMIFC.einruecken(f.g); });
   const alt = st.floors.filter(f => f.geoAlt).map(f => f.name);
   if (alt.length) $('saveinfo').innerHTML = esc('Die Räume in der Bestandsaufnahme wurden geändert (' + alt.join(', ') + '). Fenster und Türen sind übernommen, die Wände noch nicht. ') + '<button id="reba" class="btn small">Wände neu übernehmen</button>';
@@ -394,7 +409,7 @@ const docC = () => cached('doc', modelDoc), dachC = () => cached('dach', () => G
    Ohne Dateiserver: als ZIP herunterladen, weil der Download-Dienst .ifc nicht annimmt. */
 const strs = (v, out = []) => { if (typeof v === 'string') out.push(v); else if (Array.isArray(v)) v.forEach(x => strs(x, out)); else if (v && typeof v === 'object') Object.values(v).forEach(x => strs(x, out)); return out; };
 const pjoin = (dir, name) => dir.replace(/[\\/]+$/, '') + ((dir.includes('\\') || /^[A-Za-z]:/.test(dir)) ? '\\' : '/') + name;
-function fsMsg(e) { const c = e && e.code; return c === 'server_not_connected' ? 'Der lokale Dateizugriff ist hier nicht erreichbar (Seite im Browser statt in der Claude-App geöffnet?).'
+function fsMsg(e) { const c = e && e.code; return c === 'server_not_connected' ? 'Der Übergabeordner ist nur in der Claude-App am PC erreichbar.'
   : c === 'cancelled' ? 'Abgebrochen.' : ['not_in_manifest', 'not_granted', 'approval_required', 'consent_required'].includes(c) ? 'Der Zugriff auf den lokalen Dateiserver wurde nicht erlaubt.'
   : c === 'blocked_by_policy' ? 'Der Zugriff ist durch eine Richtlinie gesperrt.' : c === 'tool_error' ? 'Der Dateiserver hat das Schreiben abgelehnt: ' + String(e.message || '').slice(0, 160)
   : 'Übergabe fehlgeschlagen (' + (c || (e && e.message) || 'unbekannter Fehler') + ').'; }
@@ -427,17 +442,20 @@ const hashStr = t => { let h = 2166136261; for (let i = 0; i < t.length; i++) { 
 function exportMerken(pid, doc) { try { localStorage.setItem('gm.export.' + pid, JSON.stringify({ t: Date.now(), h: docSig(doc) })); } catch (e) { /* nur Hinweis im Ablauf */ } sidePanels(); }
 /* Ablauf für ein Projekt (Prüfung-Reiter): von der Bestandsaufnahme bis zur Nacharbeit in Raumtool, mit Stand je Schritt */
 function renderAblauf() { const box = $('ablauf'), p = st.projects[st.pid]; if (!p || !box) return; const doc = docC(), rs = st.floors.reduce((a, f) => a + GM.roomsWithMeta(f.g, f.meta).length, 0), li = [];
-  const P = (stand, titel, text) => li.push(`<li class="${stand}"><i>${stand === 'ok' ? '✓' : stand === 'offen' ? '!' : '·'}</i><div><b>${esc(titel)}</b><span>${esc(text)}</span></div></li>`);
-  P(rs ? 'ok' : 'offen', 'Bestandsaufnahme übernommen', rs ? st.floors.length + ' Geschosse, ' + rs + ' Räume' : 'Noch keine Räume: in der Bestandsaufnahme erfassen oder hier Wände zeichnen');
+  // Schritte sind anklickbar: führen zum passenden Reiter bzw. starten den Export
+  const P = (stand, titel, text, ziel) => li.push(`<li class="${stand}${ziel ? ' geh' : ''}"${ziel ? ` data-ziel="${ziel}" role="button" tabindex="0"` : ''}><i>${stand === 'ok' ? '✓' : stand === 'offen' ? '!' : '·'}</i><div><b>${esc(titel)}</b><span>${esc(text)}</span></div></li>`);
+  P(rs ? 'ok' : 'offen', 'Bestandsaufnahme übernommen', rs ? st.floors.length + ' Geschosse, ' + rs + ' Räume' : 'Noch keine Räume: in der Bestandsaufnahme erfassen oder hier Wände zeichnen', 'raeume');
   const list = pruefC(), w = list.filter(x => x.lv === 'warn').length;
-  P(st.dach && st.dach.gesetzt ? 'ok' : 'offen', 'Dach eingestellt', st.dach && st.dach.gesetzt ? ({ sattel: 'Satteldach', walm: 'Walmdach', pult: 'Pultdach', zelt: 'Zeltdach', flach: 'Flachdach', kein: 'kein Dach' }[st.dach.form] || st.dach.form) + (st.dach.form !== 'kein' && st.dach.form !== 'flach' ? ' ' + st.dach.neigung + '°' : '') + ', ' + (st.dach.bezug === 'boden' ? 'ausgebaut' : 'auf der obersten Decke') : 'Vorschlag aus der Bestandsaufnahme prüfen (Reiter Dach)');
-  if (weModus()) { const ist = new Set(st.floors.flatMap(f => (f.meta || []).map(m => m.we).filter(Boolean))).size, soll = weSoll(); P(ist && (!soll || ist === soll) ? 'ok' : 'offen', 'Wohneinheiten zugeordnet', ist + (soll ? ' von ' + soll : '') + ' Wohneinheiten (Reiter Räume)'); }
-  P(w ? 'offen' : 'ok', 'Prüfung', w ? w + (w === 1 ? ' Warnung' : ' Warnungen') + ' unten abarbeiten' : 'Keine Warnungen' + (list.length ? ', ' + list.length + ' Hinweise' : ''));
+  P(st.dach && st.dach.gesetzt ? 'ok' : 'offen', 'Dach eingestellt', st.dach && st.dach.gesetzt ? ({ sattel: 'Satteldach', walm: 'Walmdach', pult: 'Pultdach', zelt: 'Zeltdach', flach: 'Flachdach', kein: 'kein Dach' }[st.dach.form] || st.dach.form) + (st.dach.form !== 'kein' && st.dach.form !== 'flach' ? ' ' + st.dach.neigung + '°' : '') + ', ' + (st.dach.bezug === 'boden' ? 'ausgebaut' : 'auf der obersten Decke') : 'Vorschlag aus der Bestandsaufnahme prüfen (Reiter Dach)', 'dach');
+  if (weModus()) { const ist = new Set(st.floors.flatMap(f => (f.meta || []).map(m => m.we).filter(Boolean))).size, soll = weSoll(); P(ist && (!soll || ist === soll) ? 'ok' : 'offen', 'Wohneinheiten zugeordnet', ist + (soll ? ' von ' + soll : '') + ' Wohneinheiten (Reiter Räume)', 'raeume'); }
+  P(w ? 'offen' : 'ok', 'Prüfung', w ? w + (w === 1 ? ' Warnung' : ' Warnungen') + ' unten abarbeiten' : 'Keine Warnungen' + (list.length ? ', ' + list.length + ' Hinweise' : ''), w ? 'liste' : '');
   let ex = null; try { ex = JSON.parse(localStorage.getItem('gm.export.' + st.pid) || 'null'); } catch (e) { /* ohne Speicher kein Exportstand */ }
   const aktuell = ex && ex.h === docSig(doc), wann = ex ? new Date(ex.t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
-  P(aktuell ? 'ok' : 'offen', 'IFC exportiert', !ex ? 'Noch nicht exportiert (Knopf „IFC exportieren“ oben)' : aktuell ? 'Aktuell, ' + wann : 'Am ' + wann + ', seitdem geändert: erneut exportieren');
-  P('info', 'In Raumtool 3D importieren', 'Neues Projekt, dann Importieren → IFC-Import; danach die Nacharbeit-Liste (Reiter Datei) abarbeiten');
-  box.innerHTML = li.join(''); }
+  P(aktuell ? 'ok' : 'offen', 'IFC exportiert', !ex ? 'Noch nicht exportiert (Knopf „IFC exportieren“ oben)' : aktuell ? 'Aktuell, ' + wann : 'Am ' + wann + ', seitdem geändert: erneut exportieren', aktuell ? '' : 'ifc');
+  P('info', 'In Raumtool 3D importieren', 'Neues Projekt, dann Importieren → IFC-Import; danach die Nacharbeit-Liste (Reiter Datei) abarbeiten', 'datei');
+  box.innerHTML = li.join('');
+  box.querySelectorAll('li.geh').forEach(el => { const geh = () => { const z = el.dataset.ziel; if (z === 'ifc') $('ifc').click(); else if (z === 'liste') { const b = $('pruef').querySelector('button.pr'); if (b) b.scrollIntoView({ block: 'nearest' }); } else setTab(z); };
+    el.onclick = geh; el.onkeydown = ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); geh(); } }; }); }
 async function exportIfc() {
   const p = st.projects[st.pid]; if (!p) return; const info = $('saveinfo'), F = st.firma || {};
   const base = String(p.name || p.id).replace(/[^\wäöüÄÖÜß\- ]+/g, '').trim().replace(/\s+/g, '_') || 'Projekt', name = base + '_Gebaeudemodell.ifc';
@@ -463,7 +481,10 @@ async function exportIfc() {
   } catch (e) { why = e && e.code ? fsMsg(e) : (e && e.message) || String(e); }
   try { const dl = await window.claude.use('downloads'); if (!dl) throw new Error('Download nicht verfügbar'); await dl.save({ filename: base + '_Gebaeudemodell_IFC.zip', data: zipOne(name, txt) });
     info.textContent = why + ' Die IFC wurde stattdessen als ZIP angeboten (' + base + '_Gebaeudemodell_IFC.zip). Vor dem Import in Raumtool 3D entpacken.'; exportMerken(p.id, doc0); }
-  catch (e2) { info.textContent = why + ' Download ebenfalls nicht möglich: ' + ((e2 && (e2.message || e2.code)) || e2) + '.'; }
+  catch (e2) { // zuletzt: normaler Download des Browsers
+    try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'application/x-step' })); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      info.textContent = why + ' Die IFC wurde als Download angeboten: ' + name + '.'; exportMerken(p.id, doc0); }
+    catch (e3) { info.textContent = why + ' Download nicht möglich: ' + ((e2 && (e2.message || e2.code)) || e2) + '.'; } }
   $('ifc').disabled = false;
 }
 /* Speichern in der Datenbank: Raumkonturen werden nicht gespeichert (sie ergeben sich aus den Wänden). Passt das Modell nicht in ein
@@ -476,12 +497,12 @@ async function speichernDB(pid, doc) { const k = kompakt(doc), txt = JSON.string
   await st.db.doc('modell/' + pid).set({ ...k, geschosse: k.geschosse.map(f => ({ id: f.id, name: f.name, teil: pid + '~' + f.id })) }); }
 function zusammensetzen(models) { const teile = {}; for (const [id, m] of Object.entries(models)) if (m && m.teilVon) { teile[id] = m.geschoss; delete models[id]; }
   for (const m of Object.values(models)) if (m && Array.isArray(m.geschosse) && m.geschosse.some(f => f.teil)) m.geschosse = m.geschosse.map(f => f.teil ? teile[f.teil] || { id: f.id, name: f.name, knoten: [], waende: [], oeffnungen: [], raeume: [] } : f); }
-async function save() {
-  const p = st.projects[st.pid]; if ((!st.db && !st.local) || !p) return; clearTimeout(st.saveTimer); setSync('Speichert …');
+async function save(ev) {
+  const p = st.projects[st.pid]; if ((!st.db && !st.local) || !p) return; clearTimeout(st.saveTimer); setSync('Speichert …'); const knopf = !!(ev && ev.type === 'click'); // automatisch: Stand nur oben in der Kopfzeile
   const doc = modelDoc();
   try { const t = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    if (st.local) { const all = JSON.parse(localStorage.getItem(LSM) || '{}') || {}; all[p.id] = doc; localStorage.setItem(LSM, JSON.stringify(all)); st.models[p.id] = doc; st.dirty = false; setSync('Auf diesem Gerät gespeichert', 'ok'); $('saveinfo').textContent = 'Auf diesem Gerät gespeichert um ' + t + ' (wie die Bestandsaufnahme).'; return; }
-    await speichernDB(p.id, doc); st.models[p.id] = doc; st.dirty = false; setSync('Gespeichert', 'ok'); $('saveinfo').textContent = 'Gespeichert unter modell/' + p.id + ' um ' + t + '.'; }
+    if (st.local) { const all = JSON.parse(localStorage.getItem(LSM) || '{}') || {}; all[p.id] = doc; localStorage.setItem(LSM, JSON.stringify(all)); st.models[p.id] = doc; st.dirty = false; setSync('Auf diesem Gerät gespeichert', 'ok'); if (knopf) $('saveinfo').textContent = 'Auf diesem Gerät gespeichert, ' + t + ' Uhr.'; return; }
+    await speichernDB(p.id, doc); st.models[p.id] = doc; st.dirty = false; setSync('Gespeichert', 'ok'); if (knopf) $('saveinfo').textContent = 'Gespeichert, ' + t + ' Uhr.'; }
   catch (e) { setSync('Speichern fehlgeschlagen', 'warn'); $('saveinfo').textContent = 'Speichern fehlgeschlagen: ' + e.message; }
 }
 
@@ -642,7 +663,7 @@ function draw2d() {
 
 /* ---------- Seitenleiste ---------- */
 /* ---------- Dach ---------- */
-const DF = [['d-form', 'form'], ['d-neig', 'neigung', 1], ['d-first', 'first'], ['d-knie', 'kniestock', 10], ['d-ut', 'ueberTraufe', 10], ['d-uo', 'ueberOrtgang', 10], ['d-dicke', 'dicke', 10], ['d-bezug', 'bezug'], ['d-teile', 'teileModus']];
+const DF = [['d-form', 'form'], ['d-neig', 'neigung', 1, 75], ['d-first', 'first'], ['d-knie', 'kniestock', 10, 3000], ['d-ut', 'ueberTraufe', 10, 2000], ['d-uo', 'ueberOrtgang', 10, 2000], ['d-dicke', 'dicke', 10, 1000], ['d-bezug', 'bezug'], ['d-teile', 'teileModus']]; // [Feld, Schlüssel, Faktor, Höchstwert]
 /* Dachfenster (nur Modell und Nacharbeit-Liste; Raumtool übernimmt sie nicht) */
 function renderDachfenster() { const box = $('dfl'), d = st.dach || {}, fw = d.fenster || [];
   const DA = st.pid ? dachC() : null, liste = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); $('df-add').disabled = !liste.length;
@@ -662,7 +683,9 @@ function renderNacharbeit() { if (st.tab !== 'datei' || !st.pid) return; let a =
 function renderDach() { const d = st.dach || {}; for (const [id, k, f] of DF) { const el = $(id); if (document.activeElement === el) continue; el.value = f ? String(Math.round((d[k] || 0) / f * 10) / 10).replace('.', ',') : (d[k] || (k === 'teileModus' ? 'auto' : '')); }
   const walm = d.form === 'walm' || d.form === 'zelt'; $('d-first').disabled = walm || d.form === 'flach' || d.form === 'kein'; $('d-uo').disabled = walm || d.form === 'kein';
   const r = st.pid ? dachC() : null; $('d-info').textContent = r ? 'Traufe ' + (r.traufhoehe / 1000).toFixed(2).replace('.', ',') + ' m, First ' + (r.firsthoehe / 1000).toFixed(2).replace('.', ',') + ' m über ±0 (über ' + (st.floors.find(f => f.id === r.geschoss) || {}).name + '). ' + (r.teile && r.teile.length > 1 ? 'Grundriss in ' + r.teile.length + ' Dachteile zerlegt (Kehlen; schmale Anbauten mit Pult- oder Schleppdach).' : 'Grundriss: Außenumriss als Rechteck.') + (walm ? ' Walm: First längs, Überstand Traufe ringsum.' : '') + (r.bezug === 'boden' ? ' Wände und Räume des Dachgeschosses enden an der Dachunterseite.' : '') : 'Kein Dach im Modell.'; }
-for (const [id, k, f] of DF) $(id).addEventListener('change', e => { const v = f ? num(e.target.value) : e.target.value; if (f && (v == null || v < 0)) { renderDach(); return; } st.dach = { ...st.dach, [k]: f ? Math.round(v * f) : v, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); if (st.view === 'haus') draw3d(); });
+for (const [id, k, f, max] of DF) $(id).addEventListener('change', e => { const v = f ? num(e.target.value) : e.target.value; if (f && (v == null || !isFinite(v) || v < 0)) { renderDach(); return; }
+  const w = f ? Math.min(max, Math.round(v * f)) : v; if (f && w !== Math.round(v * f)) $('saveinfo').textContent = ({ neigung: 'Dachneigung', kniestock: 'Kniestock', ueberTraufe: 'Überstand Traufe', ueberOrtgang: 'Überstand Ortgang', dicke: 'Dachaufbau' }[k]) + ' höchstens ' + String(max / f).replace('.', ',') + (f === 1 ? '°' : ' cm') + '.';
+  st.dach = { ...st.dach, [k]: w, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); if (st.view === 'haus') draw3d(); });
 function sidePanels() { if (st.sideT) return; st.sideT = setTimeout(() => { st.sideT = 0; renderDach(); if (st.tab === 'dach') renderDachfenster(); renderPruefung(); renderAblauf(); renderNacharbeit(); }, 0); }
 /* ---------- Prüfung (wie vor dem Raumtool-Import) ---------- */
 function renderPruefung() {
@@ -673,10 +696,20 @@ function renderPruefung() {
   if (!list.length) { $('tab-pruef').textContent = 'Prüfung'; box.innerHTML = '<p class="lead">Alles in Ordnung: Wände ohne Überschneidung, Öffnungen in ihren Wänden, Räume wie in der Bestandsaufnahme.</p>'; return; }
   if (box.__list === list && box.__alle === st.pruefAlle) return; box.__list = list; box.__alle = st.pruefAlle;
   // Warnungen immer, Hinweise bis 12 (großes Mehrfamilienhaus), der Rest auf Klick
-  const zeig = list.map((x, i) => [x, i]).sort((a, b) => (a[0].lv === 'warn' ? 0 : 1) - (b[0].lv === 'warn' ? 0 : 1) || a[1] - b[1]), max = st.pruefAlle ? Infinity : list.filter(x => x.lv === 'warn').length + 12;
-  box.innerHTML = zeig.slice(0, max).map(([x, i]) => `<button class="pr ${x.lv}" data-i="${i}"><b>${esc(x.gname || '')}</b><span>${esc(x.text)}</span></button>`).join('') + (zeig.length > max ? `<button class="btn small" id="pr-mehr">${zeig.length - max} weitere Hinweise anzeigen</button>` : '');
+  // gleichartige Hinweise (gleicher Text bis auf Zahlen, gleiches Geschoss) als eine Zeile mit Anzahl; Klick klappt sie auf
+  const art = x => (x.gname || '') + '|' + x.text.replace(/\d+([.,]\d+)?/g, '#'), gruppen = new Map();
+  list.forEach((x, i) => { if (x.lv === 'warn') return; const k = art(x); if (!gruppen.has(k)) gruppen.set(k, []); gruppen.get(k).push(i); });
+  st.pruefOffen = st.pruefOffen || new Set(); const zeilen = [], schon = new Set();
+  list.map((x, i) => [x, i]).sort((a, b) => (a[0].lv === 'warn' ? 0 : 1) - (b[0].lv === 'warn' ? 0 : 1) || a[1] - b[1]).forEach(([x, i]) => { if (schon.has(i)) return;
+    const gr = x.lv === 'warn' ? null : gruppen.get(art(x)); if (!gr || gr.length < 2) { zeilen.push(`<button class="pr ${x.lv}" data-i="${i}"><b>${esc(x.gname || '')}</b><span>${esc(x.text)}</span></button>`); return; }
+    gr.forEach(j => schon.add(j)); const k = art(x), auf = st.pruefOffen.has(k), kurz = x.text.replace(/\s*\([^)]*\d[^)]*\)/, '');
+    zeilen.push(`<button class="pr ${x.lv} gruppe" data-g="${esc(k)}" aria-expanded="${auf}"><b>${esc(x.gname || '')}</b><span>${gr.length} Stellen: ${esc(kurz)} <u>${auf ? 'zuklappen' : 'zeigen'}</u></span></button>`);
+    if (auf) gr.forEach(j => zeilen.push(`<button class="pr ${x.lv} teil" data-i="${j}"><b></b><span>${esc(list[j].text.match(/\(([^)]*\d[^)]*)\)/) ? list[j].text.match(/\(([^)]*\d[^)]*)\)/)[1] : list[j].text)}</span></button>`)); });
+  const max = st.pruefAlle ? Infinity : list.filter(x => x.lv === 'warn').length + 12;
+  box.innerHTML = zeilen.slice(0, max).join('') + (zeilen.length > max ? `<button class="btn small" id="pr-mehr">${zeilen.length - max} weitere Hinweise anzeigen</button>` : '');
   if ($('pr-mehr')) $('pr-mehr').onclick = () => { st.pruefAlle = true; renderPruefung(); };
-  box.querySelectorAll('button.pr').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; if (x.geschoss !== st.fid) selectFloor(x.geschoss); if (st.view !== '2d') setView('2d'); st.sel = x.sel || null; refresh(); });
+  box.querySelectorAll('button.gruppe').forEach(b => b.onclick = () => { const k = b.dataset.g; st.pruefOffen.has(k) ? st.pruefOffen.delete(k) : st.pruefOffen.add(k); box.__list = null; renderPruefung(); });
+  box.querySelectorAll('button.pr:not(.gruppe)').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; if (x.geschoss !== st.fid) selectFloor(x.geschoss); if (st.view !== '2d') setView('2d'); st.sel = x.sel || null; refresh(); });
 }
 /* Wohneinheiten: Farbe je WE (ruhige Töne, gleiche Helligkeit), Erkennen über Innentüren, Zuordnung von Hand im Raum */
 // Nutzungen und Solltemperaturen wie in der Bestandsaufnahme (dort NUTZ)
@@ -710,7 +743,14 @@ function renderRooms() {
 function renderProps() {
   const f = fl(), el = $('props'), sel = st.sel; if (!f) return;
   const head = t => `<h2>${t}</h2>`;
-  if (!sel) { el.innerHTML = head('Auswahl') + `<p class="small">${st.tool === 'wall' ? 'Ersten Punkt klicken. Danach die Länge einfach tippen und mit Enter (Mausrichtung) oder einer Pfeiltaste setzen. Der Cursor fängt Ecken, Wandmitten, Wandachsen und Fluchtlinien. Rücktaste nimmt den letzten Punkt zurück, ein Klick auf den Anfang schließt die Kontur, Enter oder Esc beendet die Wand.' : st.tool === 'open' ? 'Eine Wand anklicken, um dort eine Öffnung zu setzen.' : 'Wand, Öffnung oder Raum anklicken. Punkte und Wände lassen sich ziehen, Rechtsklick zeigt passende Befehle (teilen, verlängern, zusammenführen). Umschalt + Klick oder Umschalt + Ziehen wählt mehrere, Strg + A alles, Entf löscht, Strg + Z macht rückgängig.'}</p>`; return; }
+  if (!sel) { // nichts gewählt: kurze Übersicht des Geschosses und die Bedienung als Liste zum Überfliegen
+    const K = t => t.split(' + ').map(x => `<kbd>${esc(x)}</kbd>`).join(' + '), liste = rows => `<dl class="hilfe">${rows.map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl>`;
+    const rs = GM.roomsWithMeta(f.g, f.meta), sum = rs.reduce((a, r) => a + r.flaeche_m2, 0), nw = (() => { try { return pruefC().filter(x => x.lv === 'warn').length; } catch (e) { return 0; } })();
+    const lage = rs.length ? `<p class="lead">${esc(f.name)}: ${rs.length} ${rs.length === 1 ? 'Raum' : 'Räume'} mit ${String(sum.toFixed(2)).replace('.', ',')} m².${nw ? ` <button class="linkbtn" data-geh="pruefung">${nw} ${nw === 1 ? 'Punkt' : 'Punkte'} prüfen</button>` : ''}</p>` : `<p class="lead">${esc(f.name)}: noch keine Räume. Mit dem Werkzeug Wand zeichnen oder unter Datei einen Plan unterlegen.</p>`;
+    el.innerHTML = head('Auswahl') + (st.tool === 'wall' ? liste([['Klick', 'Punkt setzen; fängt Ecken, Wandmitten und Fluchten'], ['Zahl + ' + K('Enter'), 'Länge in Mausrichtung'], ['Zahl + Pfeiltaste', 'Länge in diese Richtung'], [K('Rücktaste'), 'letzten Punkt zurücknehmen'], ['Klick auf den Anfang', 'Kontur schließen'], [K('Enter') + ' oder ' + K('Esc'), 'Wand beenden']])
+      : st.tool === 'open' ? liste([['Klick auf eine Wand', 'Öffnung mit den Maßen oben setzen'], ['Art wählen', 'Maße passen sich an (Fenster, Türen)'], [K('Esc'), 'zurück zur Auswahl']])
+      : lage + liste([['Klick', 'Wand, Öffnung oder Raum wählen'], ['Ziehen', 'Punkt oder Wand verschieben'], ['Rechtsklick', 'Befehle wie Teilen und Verlängern'], [K('Umschalt') + ' + Klick', 'mehrere wählen'], [K('Entf'), 'Gewähltes löschen'], [K('Strg') + ' + ' + K('Z'), 'rückgängig']]));
+    el.querySelectorAll('[data-geh]').forEach(b => b.onclick = () => setTab(b.dataset.geh)); return; }
   const g = f.g, N = new Map(g.knoten.map(n => [n.id, n]));
   if (sel.kind === 'multi') { const ws = sel.items.filter(x => x.kind === 'wall').map(x => g.waende.find(w => w.id === x.id)).filter(Boolean), os = sel.items.filter(x => x.kind === 'open').map(x => g.oeffnungen.find(o => o.id === x.id)).filter(Boolean);
     if (ws.length + os.length < 2) { setSelItems([...ws.map(w => ({ kind: 'wall', id: w.id })), ...os.map(o => ({ kind: 'open', id: o.id }))]); return renderProps(); }
@@ -728,8 +768,8 @@ function renderProps() {
     $('p-t').onchange = e => { const v = num(e.target.value); if (v > 0) change(h => GM.edit.setWall(h, w.id, { t: Math.round(v * 10) })); };
     $('p-ext').onchange = e => change(h => GM.edit.setWall(h, w.id, { ext: e.target.value === '1' }));
     if ($('p-gz')) $('p-gz').onchange = e => change(h => GM.edit.setWall(h, w.id, { grenzt: e.target.value || undefined }));
-    $('p-L').onchange = e => { const v = num(e.target.value); if (!(v > 0.05)) return; const k = v * 1000 / L, mid = null; change(h => GM.edit.moveNode(h, w.b, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k)); selWandBei([a.x + (b.x - a.x) * k / 2, a.y + (b.y - a.y) * k / 2]); refresh(); };
-    $('p-mv').onchange = e => { const v = num(e.target.value); if (!v) return; const d = Math.round(v * 10), n = [-(b.y - a.y) / L, (b.x - a.x) / L]; change(h => GM.edit.moveWall(h, w.id, d)); selWandBei([(a.x + b.x) / 2 + n[0] * d, (a.y + b.y) / 2 + n[1] * d]); refresh(); };
+    $('p-L').onchange = e => { const v = num(e.target.value); if (!(v > 0.05)) return; if (v > 200) { $('saveinfo').textContent = 'Wandlänge höchstens 200 m.'; e.target.value = String((L / 1000).toFixed(3)).replace('.', ','); return; } const k = v * 1000 / L, mid = null; change(h => GM.edit.moveNode(h, w.b, a.x + (b.x - a.x) * k, a.y + (b.y - a.y) * k)); selWandBei([a.x + (b.x - a.x) * k / 2, a.y + (b.y - a.y) * k / 2]); refresh(); };
+    $('p-mv').onchange = e => { const v = num(e.target.value); if (!v || !isFinite(v)) return; if (Math.abs(v) > 5000) { $('saveinfo').textContent = 'Parallel höchstens 50 m auf einmal verschieben.'; e.target.value = ''; return; } const d = Math.round(v * 10), n = [-(b.y - a.y) / L, (b.x - a.x) / L]; change(h => GM.edit.moveWall(h, w.id, d)); selWandBei([(a.x + b.x) / 2 + n[0] * d, (a.y + b.y) / 2 + n[1] * d]); refresh(); };
     $('p-flip').onclick = () => change(h => GM.edit.flipWall(h, w.id)); $('p-mid').onclick = () => change(h => GM.edit.setWall(h, w.id, { ts: w.t / 2 }));
     $('p-del').onclick = () => { st.sel = null; change(h => GM.edit.deleteWall(h, w.id)); }; return; }
   if (sel.kind === 'open') { const o = g.oeffnungen.find(x => x.id === sel.id); if (!o) { st.sel = null; return renderProps(); }
@@ -1043,7 +1083,7 @@ $('u-mst').addEventListener('change', e => { const u = st.unter, M = num(e.targe
 $('explode').addEventListener('click', () => explosion(!st.explo));
 $('keys-auf').addEventListener('click', () => $('keys').showModal()); $('keys-zu').addEventListener('click', () => $('keys').close());
 $('dr-ok').addEventListener('click', planeDrucken);
-$('save').addEventListener('click', save); $('ifc').addEventListener('click', exportIfc);
+$('save').addEventListener('click', save); $('leer-neu').addEventListener('click', () => location.reload()); $('ifc').addEventListener('click', exportIfc);
 $('reimport').addEventListener('click', async () => { if (!(await confirmBox('Das Modell dieses Projekts wird aus den Räumen der Bestandsaufnahme neu erzeugt. Eigene Änderungen am Modell gehen verloren.'))) return; st.floors = fromBA(st.projects[st.pid]); st.undo = []; st.redo = []; st.sel = null; st.dirty = true; scheduleSave(); refresh(true); });
 document.addEventListener('keydown', e => {
   const inField = /INPUT|SELECT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName);
