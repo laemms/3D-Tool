@@ -104,9 +104,16 @@
   /* Innenkontur eines Raums: jede Wandachse um halbe Wanddicke nach innen versetzen */
   function innerContour(face, g) {
     const N = new Map(g.knoten.map(n => [n.id, n]));
-    const L = face.halbkanten.map(h => { const a = [N.get(h.u).x, N.get(h.u).y], b = [N.get(h.v).x, N.get(h.v).y], d = sub(b, a), l = len(d) || 1, dir = [d[0] / l, d[1] / l];
+    let L = face.halbkanten.map(h => { const a = [N.get(h.u).x, N.get(h.u).y], b = [N.get(h.v).x, N.get(h.v).y], d = sub(b, a), l = len(d) || 1, dir = [d[0] / l, d[1] / l];
       // Innenseite: bei positiver Fläche (y unten) liegt der Raum rechts der Halbkante im Bildschirm
       const nIn = [-dir[1], dir[0]], ts = h.w.ts == null ? h.w.t / 2 : h.w.ts, o = h.u === h.w.a ? ts : h.w.t - ts; return { p: [a[0] + nIn[0] * o, a[1] + nIn[1] * o], d: dir, a, b, nIn, o }; });
+    /* Kante, deren versetzte Strecke sich umdreht (kurze Wand, ganz im Körper der Nachbarwände): weglassen und die Nachbarn direkt
+       schneiden – sonst ragt eine Spitze in den Nachbarraum. Nur bei echten Schnittpunkten (nicht parallel, nicht weit, s. u.) */
+    const echterX = (A, B) => { if (Math.abs(cross(A.d, B.d)) <= 1e-3) return null; const x = lineX(A.p, A.d, B.p, B.d); return x && len(sub(x, B.a)) <= 8 * Math.max(A.o, B.o, 50) ? x : null; };
+    for (let k = 0; k < 64 && L.length > 3; k++) { let weg = -1;
+      for (let i = 0; i < L.length && weg < 0; i++) { const A = L[(i - 1 + L.length) % L.length], B = L[i], C = L[(i + 1) % L.length], x0 = echterX(A, B), x1 = echterX(B, C);
+        if (x0 && x1 && dot(sub(x1, x0), B.d) < -0.5 && echterX(A, C)) weg = i; } // Nachbarn müssen sich schneiden (sonst füllen die Wände die Fläche ganz aus)
+      if (weg < 0) break; L.splice(weg, 1); }
     const q = [];
     for (let i = 0; i < L.length; i++) {
       const A = L[(i - 1 + L.length) % L.length], B = L[i];
@@ -123,8 +130,28 @@
     return q;
   }
 
-  function rooms(g) {
-    return faces(g).map((f, i) => { const q = innerContour(f, g); return { id: 'f' + (i + 1), achse: f.poly, kontur: q.map(p => [Math.round(p[0] * 2) / 2, Math.round(p[1] * 2) / 2]), flaeche_m2: Math.abs(signedArea(q)) / 1e6, waende: [...new Set(f.halbkanten.map(h => h.w.id))] }; });
+  /* Innenkontur mit Engstelle (die Wände schließen eine schmale Lücke der Achsfläche, z. B. Wandenden 14 cm auseinander): Schnittpunkte
+     auflösen und in einfache Schleifen teilen. Es bleiben die Schleifen mit dem Umlaufsinn des Raums; das verdrehte Zwischenstück fällt weg. */
+  const kreuzung = (a, b, c, d) => { const r = sub(b, a), s = sub(d, c), den = r[0] * s[1] - r[1] * s[0]; if (Math.abs(den) < 1e-9) return null; const w = sub(c, a), t = (w[0] * s[1] - w[1] * s[0]) / den, u = (w[0] * r[1] - w[1] * r[0]) / den;
+    return t > 1e-6 && t < 1 - 1e-6 && u > 1e-6 && u < 1 - 1e-6 ? [a[0] + r[0] * t, a[1] + r[1] * t] : null; };
+  function schleifen(P, tief = 0) { const n = P.length; if (n < 4 || tief > 30) return [P];
+    for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const X = kreuzung(P[i], P[i + 1], P[j], P[(j + 1) % n]); if (!X) continue;
+      return [...schleifen([...P.slice(0, i + 1), X, ...P.slice(j + 1)], tief + 1), ...schleifen([X, ...P.slice(i + 1, j + 1)], tief + 1)]; }
+    return [P]; }
+  const randAbstand = (p, Q) => { let m = Infinity; for (let i = 0; i < Q.length; i++) { const a = Q[i], b = Q[(i + 1) % Q.length], d = sub(b, a), L2 = dot(d, d) || 1, t = Math.max(0, Math.min(1, dot(sub(p, a), d) / L2)); m = Math.min(m, len(sub(p, [a[0] + d[0] * t, a[1] + d[1] * t]))); } return m; };
+  function rooms(g) { const out = [], N = nodeMap(g), rund = Q => Q.map(p => [Math.round(p[0] * 2) / 2, Math.round(p[1] * 2) / 2]);
+    faces(g).forEach((f, i) => { const q = innerContour(f, g), alle = [...new Set(f.halbkanten.map(h => h.w.id))], L = schleifen(q), sg = Math.sign(signedArea(f.poly));
+      /* die Wände füllen die Fläche ganz aus (schmaler Streifen oder kleines Dreieck zwischen dicken Wänden): die versetzte Kontur kippt
+         (umgekehrter Umlaufsinn) oder liegt außerhalb der Achsfläche – dort ist kein Raum */
+      const echt = Q => !(sg && Math.sign(signedArea(Q)) === -sg) && Math.abs(signedArea(Q)) <= Math.abs(signedArea(f.poly)) + 1e3 && inPoly(innen(Q), f.poly);
+      if (L.length === 1) { if (!echt(q)) return; out.push({ id: 'f' + (i + 1), achse: f.poly, kontur: rund(q), flaeche_m2: Math.abs(signedArea(q)) / 1e6, waende: alle }); return; }
+      const teile = L.filter(Q => Math.sign(signedArea(Q)) === (sg || 1) && Math.abs(signedArea(Q)) >= 5e4 && echt(Q)).sort((x, y) => Math.abs(signedArea(y)) - Math.abs(signedArea(x)));
+      if (!teile.length) return; if (teile.length === 1) { out.push({ id: 'f' + (i + 1), achse: f.poly, kontur: rund(teile[0]), flaeche_m2: Math.abs(signedArea(teile[0])) / 1e6, waende: alle }); return; }
+      // jede Wand gehört zu dem Teil, dessen Rand ihrer Innenseite am nächsten liegt (für Außen-/Innenseiten in der Flächenliste)
+      const zu = teile.map(() => new Set()); for (const h of f.halbkanten) { const a = [N.get(h.u).x, N.get(h.u).y], b = [N.get(h.v).x, N.get(h.v).y], d = sub(b, a), l = len(d) || 1, nIn = [-d[1] / l, d[0] / l], ts = h.w.ts == null ? h.w.t / 2 : h.w.ts, o = (h.u === h.w.a ? ts : h.w.t - ts) + 5, m = [(a[0] + b[0]) / 2 + nIn[0] * o, (a[1] + b[1]) / 2 + nIn[1] * o];
+        let k = 0; teile.forEach((Q, j) => { if (randAbstand(m, Q) < randAbstand(m, teile[k])) k = j; }); zu[k].add(h.w.id); }
+      teile.forEach((Q, k) => out.push({ id: 'f' + (i + 1) + (k ? '-' + k : ''), achse: f.poly, kontur: rund(Q), flaeche_m2: Math.abs(signedArea(Q)) / 1e6, waende: [...zu[k]], engstelle: true })); });
+    return out;
   }
 
   /* ---------- Umrechnung: raumbasierter Grundriss (Bestandsaufnahme-Tool) → Wandgraph ---------- */
@@ -353,7 +380,7 @@
     for (const w of g.waende) {
       const xs = os.filter(o => o.wand === w.id).sort((a, b) => a.abstand - b.abstand); if (!xs.length) continue;
       const [a, b] = wallEnds(g, w, N), L = len(sub(b, a));
-      for (const o of xs) { const br = Math.min(o.breite, Math.max(200, L - 20)), ab = Math.round(Math.max(10, Math.min(L - br - 10, o.abstand))); if (br !== o.breite || ab !== o.abstand) { o.breite = br; o.abstand = ab; changed = true; } }
+      for (const o of xs) { const br = Math.min(o.breite, Math.round(Math.max(200, L - 20))), ab = Math.round(Math.max(10, Math.min(L - br - 10, o.abstand))); if (br !== o.breite || ab !== o.abstand) { o.breite = br; o.abstand = ab; changed = true; } }
       if ((nur && !nur.has(w.id)) || !xs.some((o, i) => i && xs[i - 1].abstand + xs[i - 1].breite > o.abstand)) continue;
       const tot = xs.reduce((s, o) => s + o.breite, 0), gap = Math.max(0, (L - tot) / (xs.length + 1)); let c = 0;
       xs.forEach(o => { c += gap; o.abstand = Math.round(c); c += o.breite; }); changed = true;

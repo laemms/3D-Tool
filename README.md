@@ -246,6 +246,27 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
   Speichern ändert nichts; geänderte Bestandsaufnahme (Raumname, Fenstermaß, gelöschtes Fenster, Geometrie) wird richtig
   übernommen bzw. gemeldet. Lauf 06.12.: 760 Projekte mit 12–30 Bearbeitungen fehlerfrei.
 
+### Räume an Engstellen und Restflächen (06.12.2026)
+
+- Schließen die Wände eine schmale Lücke der Achsfläche (z. B. Wandenden 14 cm auseinander), schnitt sich die Innenkontur selbst:
+  IfcOpenShell las den Raum mit falschem Volumen (−44 %), Räume überlappten. Jetzt teilt `rooms()` die Kontur an den
+  Schnittpunkten (`schleifen`): jedes Teil ist ein eigener Raum (`engstelle`), Wände werden dem nächstliegenden Teil zugeordnet,
+  das verdrehte Zwischenstück fällt weg; Prüfung: „schmale Lücke … als getrennte Räume gerechnet“.
+- Flächen, die die Wände ganz ausfüllen (schmaler Streifen oder kleines Dreieck zwischen dicken Wänden), sind kein Raum mehr
+  (versetzte Kontur kippt oder liegt außerhalb der Achsfläche; vorher Phantomräume bis 4 m², die Nachbarräume überlappten).
+- Prüfung: Doppelhaushälfte/Reihenhaus ohne Wand mit „Angrenzung: Nachbargebäude“ wird gemeldet (Bogner: Haustrennwand ist in der
+  Bestandsaufnahme als Außenwand erfasst).
+- Innenkontur: eine Kante, deren versetzte Strecke sich umdreht (fast parallele Nachbarwand mit anderer Dicke), fällt weg und die
+  Nachbarn werden direkt geschnitten (vorher Spitze bis 1,8 m in den Nachbarraum).
+- IFC, robuster gegen IfcOpenShell (vermutlich auch andere Boolesche Kerne): Profilpunkte mit ≤ 3 mm Abweichung von der Geraden
+  werden begradigt (1 mm Knick auf 3 m: kein Schnitt, Volumen fünffach); Dachzellen ganz unter der Dachunterseite fallen weg (leerer
+  Schnitt kam als ganzer Körper zurück); Zellen desselben Dachteils werden nur zu konvexen Teilkörpern vereint (nicht konvexe
+  schnitt IfcOpenShell falsch); Bereiche ohne Dachteil darüber haben volle Höhe wie in der Flächenliste (Prüfung an Ecken und Mitte).
+- Test: `test/ifc_zufall_test.py [anzahl] [startwert] [schritte]` mit Bearbeitungen (`tools/zufall_bearbeiten.js`, gemeinsam mit
+  `speichern_fuzz`; in `test:ifc` mit 12 × 20). Lauf 06.12.: 150 Häuser × 25 Bearbeitungen → 13 Befunde, 150 × 40 → 4, nach den
+  Korrekturen 600 bearbeitete Häuser (20–40 Bearbeitungen) und 144 unbearbeitete fehlerfrei; Speichern/Laden 700 weitere Projekte
+  mit 20–35 Bearbeitungen (gefunden: Öffnungsbreite beim Laden 331,98 statt 332 mm).
+
 ### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,

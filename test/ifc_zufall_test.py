@@ -3,21 +3,24 @@
    1. IFC2x3-Schema und WHERE-Regeln, 2. jedes Bauteil und jeder Raum ergibt einen Körper mit Ausdehnung,
    3. Raumvolumen = Flächenliste (≤ 1 %; Räume ganz in der Dachschräge meldet die Prüfung), 4. Räume eines Geschosses überlappen sich nicht, 5. Raumunterkante auf OKFF,
    6. Fenster und Türen im Körper ihrer Wand (außer in der Dachschräge, die die Prüfung meldet).
-   python3 test/ifc_zufall_test.py [anzahl] [startwert]"""
+   Mit [schritte] > 0 vorher zufällige Bearbeitungen wie auf der Seite (tools/zufall_bearbeiten.js).
+   python3 test/ifc_zufall_test.py [anzahl] [startwert] [schritte]"""
 import json, subprocess, sys, os, glob, ifcopenshell, ifcopenshell.validate, ifcopenshell.geom, ifcopenshell.util.shape as us, ifcopenshell.util.element as ue
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
-ANZ = int(sys.argv[1]) if len(sys.argv) > 1 else 24; START = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+ANZ = int(sys.argv[1]) if len(sys.argv) > 1 else 24; START = int(sys.argv[2]) if len(sys.argv) > 2 else 1; SCHRITTE = int(sys.argv[3]) if len(sys.argv) > 3 else 0
 D = '/tmp/ifcz'; os.makedirs(D, exist_ok=True); [os.remove(p) for p in glob.glob(D + '/*')]
 subprocess.run(['node', '-e', r"""
 global.GM = require('/home/claude/3d-tool/src/core.js'); const I = require('/home/claude/3d-tool/src/ifc.js'), fs = require('fs'), { baZufall } = require('/home/claude/3d-tool/tools/ba_zufall.js');
-const [anz, start] = JSON.parse(process.argv[1]), formen = ['sattel', 'walm', 'pult', 'zelt', 'flach', 'kein'];
+const [anz, start, schritte] = JSON.parse(process.argv[1]), formen = ['sattel', 'walm', 'pult', 'zelt', 'flach', 'kein'];
 for (let s = start; s < start + anz; s++) { const { p, info } = baZufall(s); const fl = GM.floorsFromBA(p); fl.forEach(f => { f.g = I.einruecken(f.g); });
+  if (schritte) { let sd = s * 13 + 5; const rnd = () => { sd = (sd * 1103515245 + 12345) % 2147483648; return sd / 2147483648; }, B = require('/home/claude/3d-tool/tools/zufall_bearbeiten.js').bearbeiter(rnd), voll = fl.filter(f => f.g.waende.length);
+    for (let i = 0; i < schritte && voll.length; i++) B.schritt(voll[Math.floor(rnd() * voll.length)]); }
   const form = formen[s % formen.length], bezug = form === 'flach' || form === 'kein' ? 'decke' : (s % 4 < 2 ? 'decke' : 'boden'), dach = form === 'kein' ? null : { ...GM.dachStandard(p), form, bezug, neigung: form === 'flach' ? 3 : [25, 35, 45][s % 3], kniestock: bezug === 'boden' ? [0, 600, 1000][s % 3] : 0, gesetzt: true };
-  const doc = GM.modelDoc(p, fl, 4, dach), n = 'z' + s + '_' + info.typ + '_' + form + (dach ? '_' + bezug : '');
+  const doc = GM.modelDoc(p, fl, 4, dach), n = 'z' + s + '_' + info.typ + '_' + form + (dach ? '_' + bezug : '') + (schritte ? '_b' + schritte : '');
   fs.writeFileSync('/tmp/ifcz/' + n + '.ifc', I.exportIFC(doc, { zeit: 0 })); fs.writeFileSync('/tmp/ifcz/' + n + '.json', JSON.stringify(I.flaechenListe(doc, {})));
   const pr = I.pruefen(doc); fs.writeFileSync('/tmp/ifcz/' + n + '.pruef', JSON.stringify({ texte: pr.map(x => x.text), schraege: pr.filter(x => /Dachschräge|lichte Höhe/.test(x.text) && x.sel && x.sel.kind === 'open').map(x => I.guid(doc.id + '|fi|' + x.geschoss + '|' + x.sel.id).replace(/'/g, '')), nieder: pr.filter(x => /unter dem Dach keine Raumhöhe/.test(x.text)).map(x => x.text.split('“')[0].slice(1)) })); }
-""", json.dumps([ANZ, START])], check=True)
+""", json.dumps([ANZ, START, SCHRITTE])], check=True)
 gs = ifcopenshell.geom.settings(); gs.set('use-world-coords', True)
 def shape(el):
     try: return ifcopenshell.geom.create_shape(gs, el).geometry
