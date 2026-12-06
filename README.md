@@ -285,6 +285,17 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Tests: `test/ux_test.py` (Leer-Start, Speichermeldung, gesperrte Felder, Prüfungsgruppen, Ablauf, Dach-Texte passen) und
   `test/eingabe_test.py` (alle Eingabefelder mit Text, negativ, null, riesig, Komma/Punkt: kein NaN, Werte in Grenzen), beide in `test:ui`.
 
+### Dach über den Wänden (06.12.2026 abends)
+
+- In der Ansicht Haus stachen Außenwände als helle Streifen durch das Dach. Ursachen und Abhilfe:
+  - Zeltdach über einem Rechteck: die Flächen der langen Seite sind flacher, die Dachhaut lag an der Wand bis 7 cm unter der
+    Wandkrone → Traufe so hoch, dass auch die flacheren Flächen an der Außenwand die Traufhöhe erreichen.
+  - Kleine Versprünge im Umriss (Aufmaß): die Dachteile lagen auf der Mitte der Versprünge, die Traufe bis 9 cm innerhalb der
+    Außenwand → Koordinate, an der der Umriss am längsten verläuft (auch fast achsparallele Kanten).
+  - Schräge Ecken: halb bedeckte Rasterzellen zählten nicht zum Haus, dort fehlte das Dach → ab 40 % Flächenanteil.
+- Test `test/dach_test.js` (in `npm test`): Beispielhaus ohne Befund, 400 Zufallsdächer höchstens 2 % mit Befund (vorher 353 von
+  800; jetzt 6 von 400, Restfälle: schräge Ecke ohne eigenes Dachteil, Kleinstnische).
+
 ### Tests (Stand 05.12.2026)
 
 - `npm test` (Node): Kern, IFC, Testhäuser, Randfälle (`test/randfaelle.test.js`: leer, Sonderzeichen, Mini-/Schrägräume,

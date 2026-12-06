@@ -490,11 +490,18 @@
      Rasterzellen im Umriss sammeln, dann wiederholt das größte freie Rechteck nehmen. Kleine Reste (Erker, Nischen) bleiben ohne Dachteil. */
   function dachTeile(u, tol = 500) {
     if (!u || u.length < 3) return [];
-    const bund = vs => { const s = [...new Set(vs.map(v => Math.round(v)))].sort((p, q) => p - q), g = [[s[0]]]; s.slice(1).forEach(v => (v - g[g.length - 1][g[g.length - 1].length - 1] <= tol ? g[g.length - 1].push(v) : g.push([v])));
-      return g.map((x, i) => (i === 0 ? x[0] : i === g.length - 1 ? x[x.length - 1] : (x[0] + x[x.length - 1]) / 2)); };
-    const X = bund(u.map(q => q[0])), Y = bund(u.map(q => q[1])), nx = X.length - 1, ny = Y.length - 1;
+    /* nahe Koordinaten (Versprünge bis tol) bündeln: außen die äußerste, innen die Koordinate, an der der Umriss am längsten verläuft
+       (vorher die Mitte: bei kleinen Versprüngen lag die Traufe bis 9 cm innerhalb der Außenwand, die Wand stach durchs Dach) */
+    const bund = (vs, k) => { const s = [...new Set(vs.map(v => Math.round(v)))].sort((p, q) => p - q), g = [[s[0]]]; s.slice(1).forEach(v => (v - g[g.length - 1][g[g.length - 1].length - 1] <= tol ? g[g.length - 1].push(v) : g.push([v])));
+      const gew = new Map(), dazu = (c, L) => gew.set(c, (gew.get(c) || 0) + L);
+      u.forEach((q, i) => { const r = u[(i + 1) % u.length], L = Math.abs(q[1 - k] - r[1 - k]); if (Math.abs(q[k] - r[k]) <= Math.max(1, 0.03 * L)) { dazu(Math.round(q[k]), L / 2); dazu(Math.round(r[k]), L / 2); } }); // auch fast achsparallele Kanten (Aufmaß)
+      return g.map((x, i) => (i === 0 ? x[0] : i === g.length - 1 ? x[x.length - 1] : x.reduce((m, v) => (gew.get(v) || 0) > (gew.get(m) || 0) ? v : m, x[0]))); };
+    const X = bund(u.map(q => q[0]), 0), Y = bund(u.map(q => q[1]), 1), nx = X.length - 1, ny = Y.length - 1;
     const inPoly = (x, y) => { let c = false; for (let i = 0, j = u.length - 1; i < u.length; j = i++) { const [a, b] = u[i], [e, f] = u[j]; if ((b > y) !== (f > y) && x < (e - a) * (y - b) / (f - b) + a) c = !c; } return c; };
-    const cell = []; for (let i = 0; i < nx; i++) { cell.push([]); for (let j = 0; j < ny; j++) cell[i].push(inPoly((X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2) ? 1 : 0); }
+    // Zelle gehört zum Haus, wenn ihre Mitte drin liegt oder mindestens 40 % ihrer Fläche (schräge Ecke: vorher dort kein Dach über der Wand)
+    const anteil = (i, j) => { let P = u.map(q => [q[0], q[1]]); P = halbebene(P, 1, 0, -X[i]); P = halbebene(P, -1, 0, X[i + 1]); P = halbebene(P, 0, 1, -Y[j]); P = halbebene(P, 0, -1, Y[j + 1]);
+      let A = 0; for (let k = 0; k < P.length; k++) { const p1 = P[k], p2 = P[(k + 1) % P.length]; A += p1[0] * p2[1] - p2[0] * p1[1]; } return Math.abs(A / 2) / Math.max(1, (X[i + 1] - X[i]) * (Y[j + 1] - Y[j])); };
+    const cell = []; for (let i = 0; i < nx; i++) { cell.push([]); for (let j = 0; j < ny; j++) cell[i].push(inPoly((X[i] + X[i + 1]) / 2, (Y[j] + Y[j + 1]) / 2) || anteil(i, j) >= 0.4 ? 1 : 0); }
     const teile = [];
     for (let n = 0; n < 6; n++) { let best = null;
       for (let i0 = 0; i0 < nx; i0++) for (let j0 = 0; j0 < ny; j0++) for (let i1 = i0; i1 < nx; i1++) { if (!cell[i1][j0]) break; for (let j1 = j0; j1 < ny; j1++) {
@@ -581,8 +588,12 @@
           if (!in1) wa.push(['Giebelwand', [P(A1, B0, zb), P(A1, B1, zb), P(A1, B1, zAt(B1)), P(A1, B0, ze)]]);
         }
       } else if (walm) { /* Walm- und Zeltdach: Traufe ringsum gleich hoch, Überstand Traufe auf allen Seiten; am inneren Ende kein Walm */
-        const a0 = in0 ? a0e : A0 - ut, a1 = in1 ? a1e : A1 + ut, b0 = B0 - ut, b1 = B1 + ut, zt = ze - ut * t, hb = (b1 - b0) / 2, zr = zt + hb * t;
-        let r0 = in0 ? a0 : a0 + hb, r1 = in1 ? a1 : a1 - hb; if (!in0 && !in1 && (d.form === 'zelt' || r1 - r0 < 10)) r0 = r1 = (a0 + a1) / 2; if (r1 < r0) r0 = r1 = in0 ? Math.max(a0, r1) : Math.min(a1, r0);
+        const a0 = in0 ? a0e : A0 - ut, a1 = in1 ? a1e : A1 + ut, b0 = B0 - ut, b1 = B1 + ut, hb = (b1 - b0) / 2;
+        let r0 = in0 ? a0 : a0 + hb, r1 = in1 ? a1 : a1 - hb; const spitze = !in0 && !in1 && (d.form === 'zelt' || r1 - r0 < 10);
+        /* Spitze über einem Rechteck: die Flächen der langen Seite sind flacher; die Traufe so hoch, dass auch diese an der Außenwand die
+           Traufhöhe erreichen (vorher lag die Dachhaut dort bis 7 cm unter der Wandkrone, die Wand stach durchs Dach) */
+        const ha = (a1 - a0) / 2, tFlach = spitze ? t * Math.min(hb, ha) / Math.max(hb, ha, 1) : t, zt = ze - ut * tFlach, zr = zt + hb * t;
+        if (spitze) r0 = r1 = (a0 + a1) / 2; if (r1 < r0) r0 = r1 = in0 ? Math.max(a0, r1) : Math.min(a1, r0);
         const zp = r1 - r0 < 10 && !in0 && !in1 ? zt + Math.min(hb, (a1 - a0) / 2) * t : zr;
         const L1 = [P(a0, b0, zt), P(a1, b0, zt), P(r1, bm, zp)], L2 = [P(a1, b1, zt), P(a0, b1, zt), P(r0, bm, zp)];
         if (r1 > r0 + 1) { L1.push(P(r0, bm, zp)); L2.push(P(r1, bm, zp)); }
