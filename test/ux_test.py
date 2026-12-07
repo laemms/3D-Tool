@@ -6,8 +6,8 @@ F = []
 def pruef(ok, text):
     print(('ok ' if ok else 'FEHLER ') + text)
     if not ok: F.append(text)
-def seite(pw, leer):
-    mock = r"""window.__sets=[];window.claude={use:async n=>{ if(n!=='db') return null; return { collection:c=>({get:async()=>({docs:c==='projekte'?[%s]:[]})}), doc:p=>({set:async()=>{window.__sets.push(p)}, get:async()=>({exists:false})}) };}};""" % ('' if leer else '{data:()=>(%s)}' % fx)
+def seite(pw, leer, daten=None):
+    mock = r"""window.__sets=[];window.claude={use:async n=>{ if(n!=='db') return null; return { collection:c=>({get:async()=>({docs:c==='projekte'?[%s]:[]})}), doc:p=>({set:async()=>{window.__sets.push(p)}, get:async()=>({exists:false})}) };}};""" % ('' if leer else '{data:()=>(%s)}' % (daten or fx))
     b = pw.chromium.launch(); pg = b.new_page(viewport={'width': 1440, 'height': 900}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.route('https://fonts.**', lambda r: r.abort())
     pg.route('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', lambda r: r.fulfill(path='/tmp/nm/node_modules/three/build/three.min.js', content_type='application/javascript'))
@@ -57,5 +57,12 @@ with sync_playwright() as pw:
             if w[0] > w[1]: pruef(False, 'Dach-Auswahl %s: Text „%s“ abgeschnitten (%d > %d px)' % (sid, v, w[0], w[1]))
     pg.keyboard.press('Control+z'); pg.wait_for_timeout(100)
     pruef(not errs, 'keine Skriptfehler ' + str(errs)); b.close()
+    # Hinweis „Noch keine Wohneinheiten zugeordnet“ (Haus mit 2 WE laut Bestandsaufnahme): Klick führt zum Reiter Räume mit „Wohneinheiten erkennen“
+    import json as _json
+    p2 = _json.loads(fx); p2.setdefault('objekt', {})['we'] = 2
+    b, pg, errs = seite(pw, False, _json.dumps(p2)); pg.click('#tab-pruef'); pg.wait_for_timeout(300)
+    h = pg.locator('#pruef button.pr', has_text='Wohneinheiten'); pruef(h.count() == 1, 'Prüfung meldet fehlende Wohneinheiten')
+    if h.count(): h.first.click(); pg.wait_for_timeout(200); pruef(pg.evaluate('__gm.st.tab') == 'raeume' and pg.is_visible('#we-auto'), 'Hinweis Wohneinheiten führt zum Reiter Räume (Knopf „Wohneinheiten erkennen“ sichtbar)')
+    pruef(not errs, 'keine Skriptfehler (2 WE) ' + str(errs)); b.close()
 print('Fehler:', F)
 assert not F, F

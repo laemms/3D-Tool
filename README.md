@@ -296,6 +296,27 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Test `test/dach_test.js` (in `npm test`): Beispielhaus ohne Befund, 400 Zufallsdächer höchstens 2 % mit Befund (vorher 353 von
   800; jetzt 6 von 400, Restfälle: schräge Ecke ohne eigenes Dachteil, Kleinstnische).
 
+### Dachwände, Außenumriss, Ansicht (07.12.2026 abends)
+
+- Dachwände (Giebel, Kniestock, Hochseite, Stufen) hatten ihre Dicke zum Schwerpunkt aller Dachwände hin – bei mehrteiligen Dächern
+  lag der oft auf der falschen Seite (127 von 981 Wänden in Zufallshäusern): im IFC stand die Wand um ihre Dicke außerhalb des Hauses,
+  in der Ansicht klaffte ein Spalt unter dem Dach. Jetzt trägt jede Dachwand ihre Innenrichtung (`innen`, in den Kern des Dachteils),
+  Ansicht und IFC nehmen sie.
+- Doppelte Dachwände: ein Dachteil mit zweitem Kern im Nachbarteil (Durchgang) erzeugte dieselbe Wand noch einmal oder einen Teil davon
+  (145 überlappende Paare in 1 280 Dächern) – doppelte Wandfläche im IFC. Schon belegte Abschnitte einer Wandlinie werden übersprungen.
+- Außenumriss (Deckenprofil im IFC, Dachgrundriss) schnitt sich bei 18 % der Zufallsgeschosse selbst: ein kurzes Wandstück mit anderem
+  Versatz (z. B. 1 mm dünner Anschluss zwischen zwei um wenige cm versetzten Außenwänden) ergab eine Schleife. Es bleibt die größte
+  Schleife im Umlaufsinn der Fläche.
+- IFC, mehrteiliges Dach im Dachgeschoss: eine Raumzelle wurde mit mehreren Dachebenen nacheinander geschnitten; trafen sich drei
+  Ebenen fast in einem Punkt auf einer Körperkante, verlor IfcOpenShell alle Schnitte (Raum 18 % zu groß, 2 von 240 Zufalls-IFC).
+  Jetzt wird die Zelle an den Schnittlinien weiter geteilt, jeder Teilkörper hat genau einen Schnitt (Anzahl der Schnitte gleich).
+- Prüfung: der Hinweis „Noch keine Wohneinheiten zugeordnet“ führt per Klick zum Reiter Räume (Knopf „Wohneinheiten erkennen“).
+- Ansicht: Explosion mehrteiliger Dächer zieht jedes Dachteil vom Dachmittelpunkt weg (vorher kreuzten sich die aufgeklappten
+  Flächen an Kehlen); Rand der Rohdecke ohne Flimmerstreifen auf der Außenwand.
+- Tests: `dachform_test` prüft Innenrichtung und Überlappung der Dachwände, `ifc_umriss_test` die Dachwände im IFC gegen den Grundriss
+  (IfcOpenShell), `fuzz` den Außenumriss nach jedem Schritt; `dach_test` misst neben Gratlinien und duldet keinen Befund mehr
+  (vorher 2 %, alles Messpunkte genau auf einer 45°-Gratlinie).
+
 ### IFC-Zellen, Anbau im Dachgeschoss (07.12.2026 nachmittags)
 
 - Große Zufallsläufe mit neuen Startwerten (500 Bestandsaufnahmen, 300 × 15 Bearbeitungen, 1 500 Fuzz-Schritte, 190 IFC mit bis zu

@@ -10,7 +10,7 @@ function befunde(p, fl, form) { const d = { ...GM.dachStandard(p), form, bezug: 
   const f = doc.geschosse.find(x => x.id === DA.geschoss), o = GM.stapeln(doc.geschosse.map(x => ({ id: x.id, name: x.name, lageFrei: x.lageFrei, g: x })))[f.id], N = new Map(f.knoten.map(n => [n.id, n])), H = (f.niveau_mm || 0) + (f.geschossHoehe_mm || 2800), out = [];
   const haut = (x, y) => DA.flaechen.reduce((m, Q) => { const z = zAuf(Q, x, y); return z != null && (m == null || z > m) ? z : m; }, null);
   for (const w of f.waende.filter(w => w.ext && !GM.isHilf(w))) { const a = N.get(w.a), b = N.get(w.b), L = Math.hypot(b.x - a.x, b.y - a.y); if (L < 300) continue; const u = [(b.x - a.x) / L, (b.y - a.y) / L], sv = [-u[1], u[0]], ts = w.ts == null ? w.t / 2 : w.ts;
-    for (const t of [0.15, 0.5, 0.85]) for (const off of [ts, ts - w.t]) { const x = a.x + u[0] * L * t + sv[0] * off + o.dx, y = a.y + u[1] * L * t + sv[1] * off + o.dy, z = haut(x, y);
+    for (const t of [0.15, 0.5, 0.85]) for (const off of [ts, ts - w.t]) { const x = a.x + u[0] * L * t + sv[0] * off + o.dx, y = a.y + u[1] * L * t + sv[1] * off + o.dy, z = haut(x, y) ?? haut(x + 1.3, y + 0.7) ?? haut(x - 0.9, y - 1.1); // Punkt genau auf einer Grat- oder Kehllinie (z. B. 45°-Ecke): daneben messen
       if (z == null) out.push(w.id + ' ohne Dach'); else if (H > z + 5) out.push(w.id + ' ' + Math.round(H - z) + ' mm durchs Dach'); } }
   return out; }
 // Beispielhaus (kleine Versprünge, Anbauten): kein Befund
@@ -19,5 +19,5 @@ function befunde(p, fl, form) { const d = { ...GM.dachStandard(p), form, bezug: 
 let n = 0, mit = 0; const bsp = [];
 for (let s = 1; s <= ANZ; s++) { const { p, info } = baZufall(s), fl = GM.floorsFromBA(p); fl.forEach(f => { f.g = GMIFC.einruecken(f.g); });
   for (const form of ['sattel', 'walm', 'pult', 'zelt']) { const b = befunde(p, fl, form); if (!b) continue; n++; if (b.length) { mit++; if (bsp.length < 15) bsp.push('Zufall ' + s + ' ' + info.typ + ' ' + form + ': ' + b.slice(0, 2).join(', ')); } } }
-console.log((mit <= Math.ceil(n * 0.02) ? 'ok  ' : 'FEHLER ') + 'Dach über den Wänden: Beispielhaus ohne Befund, ' + n + ' Zufallsdächer, ' + mit + ' mit Befund (schräge Ecken, Kleinstnischen)' + (bsp.length ? '\n  ' + bsp.join('\n  ') : ''));
-assert.ok(mit <= Math.ceil(n * 0.02), 'zu viele Dächer mit Wänden durchs Dach: ' + mit + ' von ' + n);
+console.log((!mit ? 'ok  ' : 'FEHLER ') + 'Dach über den Wänden: Beispielhaus ohne Befund, ' + n + ' Zufallsdächer, ' + mit + ' mit Befund' + (bsp.length ? '\n  ' + bsp.join('\n  ') : ''));
+assert.strictEqual(mit, 0, 'Dächer mit Wänden durchs Dach oder ohne Dach: ' + mit + ' von ' + n); // früher bis 2 % geduldet (Messpunkte auf Gratlinien)

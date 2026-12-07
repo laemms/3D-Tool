@@ -1,5 +1,6 @@
 """IFC mehrteiliger Dächer: zufällige rechtwinklige Umrisse (tools/umriss_zufall.js) als Dachgeschoss, Dach im Dachgeschoss mit
-   allen Formen, unabhängig mit IfcOpenShell geprüft: Schema, jeder Körper mit Ausdehnung, Raumvolumen = Flächenliste (≤ 1 %).
+   allen Formen, unabhängig mit IfcOpenShell geprüft: Schema, jeder Körper mit Ausdehnung, Raumvolumen = Flächenliste (≤ 1 %),
+   Dachwände mit der Wanddicke im Grundriss (nicht nach außen).
    Die Räume werden von mehreren Dachteilen beschnitten (Zonen, Kehlen, Schlepp- und Pultdächer).
    python3 test/ifc_umriss_test.py [anzahl] [startwert]"""
 import json, subprocess, sys, os, glob, ifcopenshell, ifcopenshell.validate, ifcopenshell.geom, ifcopenshell.util.shape as us, ifcopenshell.util.element as ue
@@ -52,6 +53,13 @@ for p in sorted(glob.glob(D + '/*.ifc')):
         if g is None or not g.verts: F.append('%s „%s“ ohne Geometrie' % (el.is_a(), el.Name)); continue
         b = bbox(g)
         if min(b[3] - b[0], b[4] - b[1], b[5] - b[2]) < 0.005: F.append('%s „%s“ ohne Ausdehnung' % (el.is_a(), el.Name))
+    # Dachwände (IfcBuildingElementProxy): Wanddicke nach innen, also im Grundriss innerhalb von Wänden und Räumen des Geschosses
+    koerper = unary_union([grund(g) for g in (shape(e) for e in f.by_type('IfcWall') + f.by_type('IfcSpace')) if g is not None and g.verts]).buffer(0.005)
+    for el in f.by_type('IfcBuildingElementProxy'):
+        g = shape(el)
+        if g is None or not g.verts: continue
+        gr = grund(g); aus = gr.difference(koerper).area
+        if aus > 0.002 and aus > 0.02 * gr.area: F.append('Dachwand „%s“ liegt %.3f m² außerhalb des Grundrisses (Wanddicke nach außen)' % (el.Name, aus))
     raeume, maxdv = {}, 0
     for sp in f.by_type('IfcSpace'):
         g = shape(sp)

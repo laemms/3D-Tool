@@ -7,7 +7,8 @@
    4. kein Überstand eines Teils liegt über dem Haus eines anderen (Überstände nur außen),
    5. jede Stufe im Dach über dem Haus, die höher ist als die Dachdicke, schließt eine Wand (kalter Dachraum: ab Decke, Dachgeschoss: ab unterem Dach),
    6. Flächen sind eben, einfach (ohne Selbstschnitt), die Ebene aus allen Punkten (Newell) trifft sie,
-   7. Dachfenster (zwei je Fläche, freie Lage): als passend gemeldete liegen ganz auf der Fläche und in der Dachebene.
+   7. Dachfenster (zwei je Fläche, freie Lage): als passend gemeldete liegen ganz auf der Fläche und in der Dachebene,
+   8. Dachwände haben die Wanddicke nach innen (in den Grundriss), 9. keine zwei Dachwände überlappen sich.
    node test/dachform_test.js [umrisse] [startwert] */
 global.GM = require('../src/core.js'); const GMIFC = require('../src/ifc.js'), assert = require('assert'), fs = require('fs'), { baZufall } = require('../tools/ba_zufall.js'), { umriss, haus } = require('../tools/umriss_zufall.js');
 const ANZ = +(process.argv[2] || 150), START = +(process.argv[3] || 1), t0 = Date.now();
@@ -44,6 +45,16 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
           if (!kern.some(K => imZ(K, xi, yi))) continue; if (d.bezug === 'boden' && U.some(u => randAbst(u, x, y) < 400)) continue; // Dachgeschoss: an der Außenwand schließt die Wand des Grundrisses bis unter das Dach
           if (!wand(x, y, (z1 - dz + Math.max(z2, zDecke)) / 2)) { offen++; if (!ort) ort = ' (' + Math.round(x) + '/' + Math.round(y) + ' z ' + Math.round(z2) + '…' + Math.round(z1) + ')'; } } } }));
     if (offen) out.push(wo + ': ' + offen + ' offene Stufen im Dach' + ort); }
+  // 8. Dachwände: Wanddicke nach innen (Angabe innen senkrecht zur Wand, zeigt in den Grundriss; vorher Schwerpunkt aller Dachwände, bei mehrteiligen Dächern oft falsch)
+  DA.waende.forEach((w, i) => { if (!w.innen) { out.push(wo + ': Dachwand ' + i + ' ohne Innenrichtung'); return; } const P = w.pts, a = P[0], b = P.reduce((m, q) => (Math.hypot(q[0] - a[0], q[1] - a[1]) > Math.hypot(m[0] - a[0], m[1] - a[1]) ? q : m), a), L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L > 10 && Math.abs((b[0] - a[0]) * w.innen[0] + (b[1] - a[1]) * w.innen[1]) / L > Math.max(1e-3, 2 / L)) /* Punkte auf mm gerundet */ out.push(wo + ': Dachwand ' + i + ' Innenrichtung nicht senkrecht zur Wand');
+    const m = P.reduce((s2, q) => [s2[0] + q[0] / P.length, s2[1] + q[1] / P.length], [0, 0]), drin = (x, y) => U.some(u => inP(u, x, y)) || kern.some(K => imZ(K, x, y));
+    if (!drin(m[0] + w.innen[0] * 100, m[1] + w.innen[1] * 100) && drin(m[0] - w.innen[0] * 100, m[1] - w.innen[1] * 100)) out.push(wo + ': Dachwand ' + i + ' (' + w.name + ') Dicke nach außen'); });
+  // 9. keine doppelte Wandfläche: zwei Dachwände in derselben Ebene (gleiche Innenrichtung) überlappen sich nicht (Rasterprobe in der Wandebene)
+  { const W = DA.waende.filter(w => w.innen).map(w => { const u = [-w.innen[1], w.innen[0]]; return { w, d: w.pts[0][0] * w.innen[0] + w.pts[0][1] * w.innen[1], q: w.pts.map(p => [p[0] * u[0] + p[1] * u[1], p[2]]) }; });
+    for (let i = 0; i < W.length; i++) for (let j = i + 1; j < W.length; j++) { const A = W[i], B = W[j]; if (Math.abs(A.w.innen[0] - B.w.innen[0]) > 1e-4 || Math.abs(A.w.innen[1] - B.w.innen[1]) > 1e-4 || Math.abs(A.d - B.d) > 2) continue;
+      const us = A.q.map(p => p[0]), zs = A.q.map(p => p[1]); let hit = 0; for (let x = Math.min(...us) + 13; x < Math.max(...us); x += 50) for (let z = Math.min(...zs) + 7; z < Math.max(...zs); z += 50) if (inP(A.q, x, z) && inP(B.q, x, z)) hit++;
+      if (hit > 2) out.push(wo + ': Dachwände ' + i + ' und ' + j + ' überlappen (' + A.w.name + ')'); } }
   // Dachfenster auf jeder geneigten Fläche (freie Lage): passt eines, liegt es ganz auf der Fläche und überschneidet kein anderes
   const L = GM.dachFlaechenListe(DA, 0); if (L.length) { const DF = GM.dach(doc, { ...d, fenster: [...L, ...L].map(x => ({ flaeche: x.k, breite: 780, hoehe: 1180, unterkante: d.bezug === 'boden' ? 900 : 300, mitte: null })) });
     DF.fenster.filter(w => w.passt).forEach(w => { const q = DF.flaechen[w.flaeche], e = DF.ebenen[w.flaeche];

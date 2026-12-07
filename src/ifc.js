@@ -130,7 +130,16 @@
       /* Zellen ganz unter der Dachunterseite (Traufe ohne Kniestock) weglassen: ein leerer Schnitt wurde in IfcOpenShell zum ganzen Körper.
          Prüfung je Zelle an den Ecken ihrer Teilzellen (dort ist die Unterseite eben) */
       const leer = Q => { const Zs = zerlegen(Q, dachLinien(DA).map(lin), 1e-4); return (Zs.length ? Zs : [Q]) /* Splitter unter 1 cm² zählen nicht: ihre Ecken liegen im Toleranzband des Nachbardachs */.flatMap(Z => eckenUndMitte(Z, 0.002)).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; }); };
-      const items = grob.map((Q, k) => tz[k] != null && leer(Q) ? null : CLIP(EX(ccw(Q), h, 0), fi, o, u, Q.map(plan), ztop, tz[k] == null ? [] : DA.teile[tz[k]].ebenen, true)[0]).filter(Boolean);
+      /* je Teilkörper nur ein Schnitt: bilden mehrere Ebenen des Teils über der Zelle die Unterseite, wird sie an deren Schnittlinien weiter
+         geteilt (konvexe Stücke derselben Ebene vereint). Mehrere Schnitte an einem Körper verlor IfcOpenShell, wenn sich drei Ebenen fast in
+         einem Punkt auf einer Körperkante trafen (Raum ungeschnitten, 18 % zu groß; Zufallsumriss 413, Walmdach im Dachgeschoss) */
+      const zEb = (e, q) => e.a * q[0] + e.b * q[1] + e.c - e.dz, ohneDoppelte = S => S.filter((c, i) => { const d = S[(i + 1) % S.length]; return Math.abs(c[0] - d[0]) > 1e-7 || Math.abs(c[1] - d[1]) > 1e-7; });
+      const items = grob.flatMap((Q, k) => { if (tz[k] == null) return [CLIP(EX(ccw(Q), h, 0), fi, o, u, Q.map(plan), ztop, [], true)[0]]; if (leer(Q)) return [];
+        const Eb = noetigeEbenen(Q.map(plan), DA.teile[tz[k]].ebenen, ztop); if (Eb.length < 2) return [CLIP(EX(ccw(Q), h, 0), fi, o, u, Q.map(plan), ztop, DA.teile[tz[k]].ebenen, true)[0]];
+        const L = []; for (let i = 0; i < Eb.length; i++) for (let j = i + 1; j < Eb.length; j++) { const a = Eb[i].a - Eb[j].a, b = Eb[i].b - Eb[j].b; if (Math.abs(a) + Math.abs(b) > 1e-9) L.push(lin([a, b, (Eb[i].c - Eb[i].dz) - (Eb[j].c - Eb[j].dz)])); }
+        const sub = zerlegen(Q, L, 1e-4, true), ix = sub.map(S => { const c = plan(S.reduce((s2, q) => [s2[0] + q[0] / S.length, s2[1] + q[1] / S.length], [0, 0])); let bi = 0; Eb.forEach((e, i) => { if (zEb(e, c) < zEb(Eb[bi], c)) bi = i; }); return bi; }), V = vereinen(sub, ix);
+        return V.zellen.map((S0, m) => { const S = ohneDoppelte(S0), e = Eb[V.teil[m]]; if (S.length < 3 || eckenUndMitte(S, 0.002).every(l => zEb(e, plan(l)) - boden <= 5)) return null; // Stück ganz unter der Dachunterseite: weglassen (leerer Schnitt kam als ganzer Körper zurück)
+          return CLIP(EX(ccw(S), h, 0), fi, o, u, S.map(plan), ztop, [e], true)[0]; }); }).filter(Boolean);
       if (!items.length) return [null, null, true];
       return [items.join(','), 'Clipping', false]; };
     fs.forEach((f, fi) => {
@@ -264,7 +273,7 @@
         if (opts.dachJeFlaeche) parts.forEach((sl, k) => { const r = E(`IFCROOF(${G('roof|' + f.id + '|' + k)},${oh},${S('Dach ' + (k + 1))},$,$,${LP(lpS, 0, 0, 0)},$,$,.${RT}.)`); AG(r, [sl], 'roof|' + f.id + '|' + k); els.push(r); });
         else { const roof = E(`IFCROOF(${G('roof|' + f.id)},${oh},${S('Dach')},$,$,${LP(lpS, 0, 0, 0)},$,$,.${RT}.)`); AG(roof, parts, 'roof|' + f.id); els.push(roof); }
         const allp = DA.waende.flatMap(w => w.pts), mid = allp.reduce((a, c) => [a[0] + c[0], a[1] + c[1]], [0, 0]).map(v => v / Math.max(1, allp.length));
-        DA.waende.forEach((dw, k) => { const q = dw.pts.map(toI), up = [0, 0, 1], e = nrm(sub3(q[1], q[0])), c = toI([mid[0], mid[1], 0]); let n = nrm([-e[1], e[0], 0]); if (dot3(n, sub3(c, q[0])) < 0) n = n.map(v => -v);
+        DA.waende.forEach((dw, k) => { const q = dw.pts.map(toI), up = [0, 0, 1], e = nrm(sub3(q[1], q[0])), c = toI([mid[0], mid[1], 0]); let n = nrm([-e[1], e[0], 0]); if (dw.innen ? n[0] * dw.innen[0] - n[1] * dw.innen[1] < 0 : dot3(n, sub3(c, q[0])) < 0) n = n.map(v => -v); // Dicke nach innen (Angabe der Dachwand; Schwerpunkt aller Dachwände lag bei mehrteiligen Dächern oft auf der falschen Seite)
           const X = crs(up, n), [pl, sh] = PLATE(lpS, q, X, n, DA.wanddicke / 1000); // Profil in der Außenfläche, Dicke nach innen (+Z = innen)
           // als IfcBuildingElementProxy: Raumtool 3D übernimmt frei geformte IfcWall nur teilweise, Proxys vollständig (Test 25.11.2026)
           const wl = E(`IFCBUILDINGELEMENTPROXY(${G('dw|' + f.id + '|' + k)},${oh},${S(dw.name)},$,${S('Wand')},${pl},${sh},$,$)`); els.push(wl);
@@ -374,7 +383,7 @@
     // Wohneinheiten gegen die Anzahl laut Bestandsaufnahme
     const soll = doc.objekt && doc.objekt.we, alle = mit.map(f => ({ f, rs: GM.roomsWithMeta(f, f.raeume || []) })), weS = new Set(alle.flatMap(x => x.rs.map(r => r.we).filter(Boolean)));
     if (mit.length && (soll > 1 || weS.size)) { const f0 = mit[0];
-      if (!weS.size) out.push({ lv: 'warn', geschoss: f0.id, gname: '', text: 'Noch keine Wohneinheiten zugeordnet (laut Bestandsaufnahme ' + soll + '). Unter Räume: Wohneinheiten erkennen', sel: null });
+      if (!weS.size) out.push({ lv: 'warn', geschoss: f0.id, gname: '', text: 'Noch keine Wohneinheiten zugeordnet (laut Bestandsaufnahme ' + soll + '). Unter Räume: Wohneinheiten erkennen', sel: null, tab: 'raeume' });
       else { if (soll && weS.size !== soll) out.push({ lv: 'warn', geschoss: f0.id, gname: '', text: weS.size + ' Wohneinheiten zugeordnet, laut Bestandsaufnahme ' + soll, sel: null });
         for (const { f, rs } of alle) { const ohne = rs.filter(r => !r.we && !GM.istAllgemein(r)); if (ohne.length) out.push({ lv: 'info', geschoss: f.id, gname: f.name, text: (ohne.length === 1 ? 'Raum ' : ohne.length + ' Räume ') + 'ohne Wohneinheit: ' + ohne.slice(0, 6).map(r => r.name).join(', ') + (ohne.length > 6 ? ' …' : ''), sel: ohne.length === 1 ? { kind: 'room', mitte: ohne[0].mitte } : null }); } } }
     return out;

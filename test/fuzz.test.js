@@ -1,10 +1,12 @@
 /* Fuzz-Test des Kerns: zufällige Bearbeitungsfolgen auf allen Testhäusern und dem Beispielhaus (feste Startwerte, wiederholbar).
    Nach jedem Schritt: gültiger Graph (Knoten vorhanden, keine Nulllängen, keine doppelten Kanten), Öffnungen in ihrer Wand,
-   Räume, Prüfung, Flächenliste, Dach und IFC ohne Ausnahme; IFC stichprobenweise mit web-ifc gelesen.
+   Räume, Prüfung, Flächenliste, Dach und IFC ohne Ausnahme, Außenumriss ohne Selbstschnitt; IFC stichprobenweise mit web-ifc gelesen.
    node test/fuzz.test.js [schritte] [startwert] */
 const assert = require('assert'); global.GM = require('../src/core.js'); const GMIFC = require('../src/ifc.js'), { haeuser } = require('../tools/testhaeuser.js');
 const SCHRITTE = +(process.argv[2] || 400), SEED0 = +(process.argv[3] || 1);
 let seed = SEED0; const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; }, pick = a => a[Math.floor(rnd() * a.length)], ri = (a, b) => Math.round(a + rnd() * (b - a));
+// Außenumriss (Deckenprofil im IFC, Dachgrundriss) ohne echte Kreuzung zweier nicht benachbarter Kanten
+const selbstschnitt = u => { const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]); for (let i = 0; i < u.length; i++) for (let j = i + 2; j < u.length; j++) { if (i === 0 && j === u.length - 1) continue; const a = u[i], b = u[(i + 1) % u.length], c = u[j], d = u[(j + 1) % u.length]; if (cr(c, d, a) * cr(c, d, b) < 0 && cr(a, b, c) * cr(a, b, d) < 0) return i + '/' + j; } return null; };
 function pruefeGraph(g, wo, koerper) { const E = koerper ? GMIFC.wallEnds(g) : null; // nach einruecken: Öffnungen im Wandkörper (an Stößen gekürzt oder über den Knoten hinaus)
   const N = new Map(g.knoten.map(n => [n.id, n])), kanten = new Set();
   assert.strictEqual(N.size, g.knoten.length, wo + ': doppelte Knoten-IDs');
@@ -41,7 +43,7 @@ for (const [name, doc0] of faelle) {
     try { assert.ok(g2 && Array.isArray(g2.waende), wo + ': kein Graph'); pruefeGraph(g2, wo); g = g2; meta = GM.roomsWithMeta(g, meta).map(r => ({ name: r.name, nutzung: r.nutzung, beheizt: r.beheizt, temp: r.temp, we: r.we, mitte: r.mitte }));
       g = GMIFC.einruecken(g); pruefeGraph(g, wo + ' nach einruecken', true);
       doc.geschosse[fi] = { ...f, knoten: g.knoten, waende: g.waende, oeffnungen: g.oeffnungen, raeume: meta };
-      GMIFC.pruefen(doc); GMIFC.flaechenListe(doc, {}); GM.dach(doc, doc.dach || { form: 'sattel', neigung: 35 }); GM.nodeCaps(g); GM.umrisse(g);
+      GMIFC.pruefen(doc); GMIFC.flaechenListe(doc, {}); GM.dach(doc, doc.dach || { form: 'sattel', neigung: 35 }); GM.nodeCaps(g); GM.umrisse(g).forEach(u => { const X = selbstschnitt(u); assert.ok(!X, wo + ': Außenumriss schneidet sich selbst (Kanten ' + X + ')'); });
       if (i % 25 === 24) { const t = GMIFC.exportIFC(doc, { zeit: 0 }); assert.ok(t.startsWith('ISO-10303-21;') && !/[,(=]-?(NaN|undefined|Infinity)[,)]/.test(t), wo + ': IFC enthält NaN/undefined'); if (process.env.FUZZ_IFC_DIR) require('fs').writeFileSync(process.env.FUZZ_IFC_DIR + '/f' + SEED0 + '_' + n + '.ifc', t); ifcs.push([wo, t, doc.geschosse.reduce((a, x) => a + x.waende.filter(w => !GM.isHilf(w)).length, 0)]); }
       n++; } catch (e) { console.error('FEHLER ' + wo + '\n  letzte Schritte: ' + verlauf.slice(-6).join(', ')); throw e; } } }
 (async () => { const WebIFC = require('/tmp/nm/node_modules/web-ifc/web-ifc-api-node.js'), api = new WebIFC.IfcAPI(); await api.Init();

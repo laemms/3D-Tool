@@ -94,6 +94,15 @@ t('Höhenmodell wie Bestandsaufnahme: KG fixiert, EG/OG aus Geschosshöhen', () 
   const h = GM.hoehen({ geschosse: [{ name: 'KG', hoehe: 2.5, okff: -2.7, nivFix: true, deckeD: 18 }, { name: 'EG', hoehe: 2.5, geschossHoehe: 2.8 }, { name: 'OG', hoehe: 2.5, geschossHoehe: 2.8 }] });
   assert.deepStrictEqual(h.map(x => Math.round(x.niv * 100)), [-270, -2, 278]); assert.deepStrictEqual(h.map(x => Math.round(x.rde * 100)), [18, 30, 30]);
 });
+t('Außenumriss ohne Selbstschnitt: zwei um 57 mm versetzte Außenwände mit 1 mm dünnem Anschluss (Zufallshaus 15)', () => { let g = { knoten: [], waende: [], oeffnungen: [] }; const A = { t: 365, ts: 0, ext: true }, I = { t: 115, ext: false };
+  g = GM.edit.addWall(g, [4475, 0], [7828, 0], A); g = GM.edit.addWall(g, [7828, 0], [7828, 2417], I); g = GM.edit.addWall(g, [7828, 2417], [4475, 2418], I); g = GM.edit.addWall(g, [4475, 2418], [4475, 0], A);
+  g = GM.edit.addWall(g, [4475, 2475], [4475, 2418], { t: 1, ext: false }); g = GM.edit.addWall(g, [0, 2475], [4475, 2475], A); g = GM.edit.addWall(g, [7828, 2417], [7828, 9700], I);
+  g = GM.edit.addWall(g, [7828, 9700], [0, 9700], A); g = GM.edit.addWall(g, [0, 9700], [0, 2475], A); g = GM.edit.addWall(g, [7828, 0], [13250, 0], A); g = GM.edit.addWall(g, [13250, 0], [14160, 910], A);
+  g = GM.edit.addWall(g, [14160, 910], [14160, 9700], A); g = GM.edit.addWall(g, [14160, 9700], [7828, 9700], A);
+  const kreuzt = (a, b, c, d) => { const cr = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]), d1 = cr(c, d, a), d2 = cr(c, d, b), d3 = cr(a, b, c), d4 = cr(a, b, d); return d1 * d2 < 0 && d3 * d4 < 0; };
+  for (const u of [GM.umriss(g), ...GM.umrisse(g)]) { assert.ok(u.length >= 4); for (let i = 0; i < u.length; i++) for (let j = i + 2; j < u.length; j++) if (!(i === 0 && j === u.length - 1)) assert.ok(!kreuzt(u[i], u[(i + 1) % u.length], u[j], u[(j + 1) % u.length]), 'Umriss kreuzt sich: Kante ' + i + '/' + j + ' ' + JSON.stringify(u)); }
+  assert.ok(GM.umriss(g).some(q => q[0] === 4110 && q[1] === 2110), 'Ecke außen an der Wandecke: ' + JSON.stringify(GM.umriss(g)));
+});
 t('Außenumriss: Rechteck mit Außenwand außen', () => { let g = { knoten: [], waende: [], oeffnungen: [] }; const A = { t: 365, ts: 0, ext: true };
   g = GM.edit.addWall(g, [0, 0], [10000, 0], A); g = GM.edit.addWall(g, [10000, 0], [10000, 8000], A); g = GM.edit.addWall(g, [10000, 8000], [0, 8000], A); g = GM.edit.addWall(g, [0, 8000], [0, 0], A);
   const u = GM.umriss(g); assert.strictEqual(Math.abs(GM.signedArea(u)), 10730 * 8730); assert.strictEqual(GM.rooms(g)[0].flaeche_m2, 80);

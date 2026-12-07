@@ -716,7 +716,7 @@ function renderPruefung() {
   box.innerHTML = zeilen.slice(0, max).join('') + (zeilen.length > max ? `<button class="btn small" id="pr-mehr">${zeilen.length - max} weitere Hinweise anzeigen</button>` : '');
   if ($('pr-mehr')) $('pr-mehr').onclick = () => { st.pruefAlle = true; renderPruefung(); };
   box.querySelectorAll('button.gruppe').forEach(b => b.onclick = () => { const k = b.dataset.g; st.pruefOffen.has(k) ? st.pruefOffen.delete(k) : st.pruefOffen.add(k); box.__list = null; renderPruefung(); });
-  box.querySelectorAll('button.pr:not(.gruppe)').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; if (x.geschoss !== st.fid) selectFloor(x.geschoss); if (st.view !== '2d') setView('2d'); st.sel = x.sel || null; refresh(); });
+  box.querySelectorAll('button.pr:not(.gruppe)').forEach(b => b.onclick = () => { const x = list[+b.dataset.i]; if (x.tab) { setTab(x.tab); return; } if (x.geschoss !== st.fid) selectFloor(x.geschoss); if (st.view !== '2d') setView('2d'); st.sel = x.sel || null; refresh(); }); // Hinweis mit Reiter (z. B. Wohneinheiten): dorthin
 }
 /* Wohneinheiten: Farbe je WE (ruhige Töne, gleiche Helligkeit), Erkennen über Innentüren, Zuordnung von Hand im Raum */
 // Nutzungen und Solltemperaturen wie in der Bestandsaufnahme (dort NUTZ)
@@ -979,7 +979,7 @@ async function draw3d() {
   const t = st.t3; if (t.grp) t.scene.remove(t.grp); const grp = new T.Group(); t.grp = grp;
   const probe = document.createElement('i'); document.body.appendChild(probe); const col = v => { probe.style.color = `var(${v})`; return new T.Color(getComputedStyle(probe).color); };
   const mExt = new T.MeshLambertMaterial({ color: col('--w3e') }), mIn = new T.MeshLambertMaterial({ color: col('--w3i') }), mFl = new T.MeshLambertMaterial({ color: col('--room'), side: T.DoubleSide }), mWin = new T.MeshLambertMaterial({ color: col('--win'), transparent: true, opacity: 0.45 });
-  const mSlab = new T.MeshLambertMaterial({ color: col('--w3i'), transparent: true, opacity: 0.55 }), mRoof = new T.MeshLambertMaterial({ color: col("--roof"), side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); /* Flachdach auf der Decke: Dach vor der gleich hohen Deckenplatte (kein Flimmern) */ probe.remove();
+  const mSlab = new T.MeshLambertMaterial({ color: col('--w3i'), transparent: true, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 }) /* hinter den Wandflächen: Rand der Rohdecke liegt in der Außenwandfläche (sonst Streifen) */, mRoof = new T.MeshLambertMaterial({ color: col("--roof"), side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }); /* Flachdach auf der Decke: Dach vor der gleich hohen Deckenplatte (kein Flimmern) */ probe.remove();
   // Haus: alle Geschosse übereinander (wie im IFC), sonst nur das gewählte Geschoss
   const haus = st.view === 'haus', doc = docC(), stp = GM.stapeln(doc.geschosse.map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })));
   const DA = haus ? GM.dach(doc, st.dach) : null;
@@ -1027,9 +1027,16 @@ async function draw3d() {
     const ms = new T.Mesh(new T.ExtrudeGeometry(sh, { depth, bevelEnabled: false }), m); ms.matrixAutoUpdate = false; ms.matrix.makeBasis(X, Y, Nn).setPosition(inward ? O : O.clone().addScaledVector(Nn, -depth)); grp.add(ms); return { ms, Nn }; };
   // Dach in der Explosion: über die oberste Decke gehoben, jede Dachfläche zu ihrer Seite hin aufgeklappt, Dachfenster heraus, Giebel nach außen
   const hebD = (list.length - 1) * EX.stock + EX.wand + EX.decke + EX.dach, seite = (Nn, s, d) => { const h = Math.hypot(Nn.x, Nn.z); return h > 0.05 ? [Nn.x / h * d * s, hebD, Nn.z / h * d * s] : [0, hebD + d * 0.4, 0]; };
-  if (DA) { DA.flaechen.forEach((q, k) => { const p = plate(q, DA.dicke, mRoof, null, DA.ebenen && DA.ebenen[k]); reg(p.ms, seite(p.Nn, 1, EX.dachSeite)); }); (DA.fenster || []).forEach(w => { const p = plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin); reg(p.ms, seite(p.Nn, 1, EX.dachSeite + EX.fenster / 2)); });
+  /* mehrteiliges Dach: jedes Dachteil zusätzlich vom Dachmittelpunkt weg, sonst kreuzen sich die aufgeklappten Flächen benachbarter Teile (Kehlen) */
+  const dTeil = DA && DA.teile && DA.teile.length > 1 && DA.ebenen ? DA.ebenen.map(e => DA.teile.findIndex(T => T.ebenen.includes(e))) : null, dVers = [];
+  if (dTeil) { const all = DA.flaechen.flat(), cR = [(Math.min(...all.map(c => c[0])) + Math.max(...all.map(c => c[0]))) / 2, (Math.min(...all.map(c => c[1])) + Math.max(...all.map(c => c[1]))) / 2];
+    DA.teile.forEach((T, t) => { const P = DA.flaechen.filter((q, k) => dTeil[k] === t).flat(); dVers[t] = P.length ? [0, 1].map(i => (P.reduce((a, c) => a + c[i], 0) / P.length - cR[i]) * 0.8) : [0, 0]; }); }
+  const teilV = (v, k) => (dTeil && dVers[dTeil[k]] ? [v[0] + dVers[dTeil[k]][0], v[1], v[2] + dVers[dTeil[k]][1]] : v);
+  const flaecheBei = (x, y) => (DA ? DA.flaechen.findIndex(q => GM.inPoly([x, y], q.map(c => [c[0], c[1]]))) : -1);
+  if (DA) { DA.flaechen.forEach((q, k) => { const p = plate(q, DA.dicke, mRoof, null, DA.ebenen && DA.ebenen[k]); reg(p.ms, teilV(seite(p.Nn, 1, EX.dachSeite), k)); }); (DA.fenster || []).forEach(w => { const p = plate(w.ecken.map(c => [c[0] + w.n[0] * 25, c[1] + w.n[1] * 25, c[2] + w.n[2] * 25]), 40, mWin); reg(p.ms, teilV(seite(p.Nn, 1, EX.dachSeite + EX.fenster / 2), w.flaeche)); });
     const all = DA.waende.flatMap(w => w.pts), c = all.length ? new T.Vector3(all.reduce((a, q) => a + q[0], 0) / all.length, 0, all.reduce((a, q) => a + q[1], 0) / all.length) : null;
-    DA.waende.forEach(w => { const cc = c.clone(); cc.y = w.pts[0][2]; const p = plate(w.pts, DA.wanddicke, mExt, cc); reg(p.ms, seite(p.Nn, -1, EX.aussen)); }); yTop = Math.max(yTop, DA.firsthoehe); }
+    // Dachwände: Wanddicke nach innen (in den Kern des Dachteils)
+    DA.waende.forEach(w => { const cc = w.innen ? new T.Vector3(w.pts[0][0] + w.innen[0] * 1000, w.pts[0][2], w.pts[0][1] + w.innen[1] * 1000) : c.clone(); if (!w.innen) cc.y = w.pts[0][2]; const p = plate(w.pts, DA.wanddicke, mExt, cc), m = w.pts.reduce((a, q) => [a[0] + q[0] / w.pts.length, a[1] + q[1] / w.pts.length], [0, 0]); reg(p.ms, teilV(seite(p.Nn, -1, EX.aussen), w.innen ? flaecheBei(m[0] + w.innen[0] * 400, m[1] + w.innen[1] * 400) : -1)); }); yTop = Math.max(yTop, DA.firsthoehe); }
   if (x1 < x0) { x0 = z0 = 0; x1 = z1 = 8000; }
   const hoch = teile.reduce((m, x) => Math.max(m, x.v[1]), 0), weit = teile.reduce((m, x) => Math.max(m, Math.abs(x.v[0]), Math.abs(x.v[2])), 0), fk = haus ? 2.3 : 1.9;
   t.f0 = { c: [(x0 + x1) / 2, haus ? (yTop + yBot) / 2 : 1000, (z0 + z1) / 2], d: Math.max(x1 - x0, z1 - z0, haus ? yTop - yBot : 0) * fk + 4000 };

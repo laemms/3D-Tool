@@ -350,13 +350,18 @@
   }
 
   /* Außenumriss eines Geschosses: äußerer Rand des Wandgraphen, um die Außenwanddicke nach außen versetzt (mm) */
+  /* versetzte Außenkontur ohne Selbstüberschneidung: kurze Wandstücke mit anderem Versatz (z. B. 1 mm dünner Anschluss zwischen zwei
+     um wenige cm versetzten Außenwänden) ergeben sonst eine Schleife, die die Kontur kreuzt (ungültiges Deckenprofil im IFC) –
+     es bleibt die größte Schleife im Umlaufsinn der Fläche */
+  function aussenKontur(f, g) { const q = innerContour(f, g), L = schleifen(q); if (L.length < 2) return q; const sg = Math.sign(signedArea(f.poly)) || 1;
+    const gut = L.filter(Q => Math.sign(signedArea(Q)) === sg).sort((x, y) => Math.abs(signedArea(y)) - Math.abs(signedArea(x))); return gut.length ? gut[0] : q; }
   function umriss(g) {
     const out = faces(g, true).filter(f => f.A < -1e3).sort((a, b) => a.A - b.A);
-    return out.length ? innerContour(out[0], g).map(p => [Math.round(p[0]), Math.round(p[1])]) : [];
+    return out.length ? aussenKontur(out[0], g).map(p => [Math.round(p[0]), Math.round(p[1])]) : [];
   }
   /* alle Außenumrisse (mehrere, wenn Gebäudeteile nur an einer Ecke zusammenhängen, z. B. ein angesetztes Bad); größter zuerst */
   function umrisse(g) {
-    return faces(g, true).filter(f => f.A < -1e6).sort((a, b) => a.A - b.A).map(f => innerContour(f, g).map(p => [Math.round(p[0]), Math.round(p[1])])).filter(u => u.length >= 3);
+    return faces(g, true).filter(f => f.A < -1e6).sort((a, b) => a.A - b.A).map(f => aussenKontur(f, g).map(p => [Math.round(p[0]), Math.round(p[1])])).filter(u => u.length >= 3);
   }
 
   /* Höhenmodell wie Bestandsaufnahme und Raumtool 3D (Werte in m):
@@ -696,7 +701,7 @@
        an Grenzen zwischen Teilen, wo das Dach springt (Giebel über einem niedrigeren Anbau) */
     const waende = [], dg = d.bezug === 'boden'; // im Dachgeschoss nur Wände an Stufen zwischen Dachteilen (vom unteren Dach bis unter das obere), Außenwände kommen aus dem Grundriss
     {
-      const deckt = (T, x, y) => T.zonen.some(Z => inR(Z, x, y, 0.01)), alleEb = teile.flatMap(T => T.eb);
+      const deckt = (T, x, y) => T.zonen.some(Z => inR(Z, x, y, 0.01)), alleEb = teile.flatMap(T => T.eb), belegt = new Map(); // belegt: Wandlinie → schon erzeugte Abschnitte
       const oben = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, zEb(T.eb, x, y)) : m), -Infinity);
       const unten = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c - e.dz))) : m), -Infinity);
       teile.forEach(T => { const reihe = T.alongX ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
@@ -713,19 +718,25 @@
             const au = istAussen((p.u + q.u) / 2); if (dg && au) continue; let w = au ? [0, 1] : ab(p.g, q.g); if (!w) continue; // Dachgeschoss: Außenseiten trägt der Grundriss
             const v = ab(p.un - zb, q.un - zb); if (!v) continue; w = [Math.max(w[0], v[0]), Math.min(w[1], v[1])]; if (w[1] - w[0] < 1e-9) continue;
             stk.push(w.map(f => [p.u + L * f, p.un + (q.un - p.un) * f, p.ob + (q.ob - p.ob) * f])); }
-          const runs = []; stk.forEach(([A, B]) => { const r = runs[runs.length - 1]; if (r && Math.abs(r[r.length - 1][0] - A[0]) < 1e-6) r.push(B); else runs.push([A, B]); });
+          /* schon belegte Abschnitte derselben Wandlinie (gleiche Seite) weglassen: ein Teil mit zweitem Kern im Nachbarteil (Durchgang) liefert
+             sonst dieselbe Wand noch einmal (Höhen aus der Hüllfläche, also auf der Überlappung gleich) – doppelte Wandfläche im IFC */
+          const bKey = (sax ? 'x' : 'y') + '|' + Math.round(c) + '|' + dir, bel = belegt.get(bKey) || [], stk2 = [];
+          stk.forEach(([A, B]) => { let segs = [[A[0], B[0]]]; bel.forEach(([b0, b1]) => { segs = segs.flatMap(([s0, s1]) => (b1 <= s0 + 1e-6 || b0 >= s1 - 1e-6 ? [[s0, s1]] : [[s0, Math.min(s1, b0)], [Math.max(s0, b1), s1]].filter(([x, y]) => y - x > 1e-6))); });
+            const at = u => { const f = B[0] - A[0] > 1e-9 ? (u - A[0]) / (B[0] - A[0]) : 0; return [u, A[1] + (B[1] - A[1]) * f, A[2] + (B[2] - A[2]) * f]; }; segs.forEach(([s0, s1]) => stk2.push([at(s0), at(s1)])); });
+          stk.forEach(([A, B]) => bel.push([A[0], B[0]])); belegt.set(bKey, bel);
+          const runs = []; stk2.forEach(([A, B]) => { const r = runs[runs.length - 1]; if (r && Math.abs(r[r.length - 1][0] - A[0]) < 1e-6) r.push(B); else runs.push([A, B]); });
           runs.forEach(run => { const top = []; // Punkte auf einer Geraden weglassen (Abstand zur Geraden durch die behaltenen Nachbarn unter 0,5 mm)
             run.forEach(q => { while (top.length >= 2) { const a = top[top.length - 2], b = top[top.length - 1], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L > 1e-9 && Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L >= 0.5) break; top.pop(); } top.push(q); });
             if (top[top.length - 1][0] - top[0][0] < 10) return; const zs = top.map(q => q[1]); if (Math.max(...zs) <= zb + 10) return;
             const unt = []; run.forEach(q => { const r = [q[0], q[2]]; while (unt.length >= 2) { const a = unt[unt.length - 2], b = unt[unt.length - 1], L = Math.hypot(r[0] - a[0], r[1] - a[1]); if (L > 1e-9 && Math.abs((b[0] - a[0]) * (r[1] - a[1]) - (b[1] - a[1]) * (r[0] - a[0])) / L >= 0.5) break; unt.pop(); } unt.push(r); });
             const pts = [...unt.map(([u, z]) => [...pt(u, 0), z]), ...top.slice().reverse().map(([u, z]) => [...pt(u, 0), z])]
               .filter((q, i, a) => { const r = a[(i + 1) % a.length]; return Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]) > 1; });
-            if (pts.length >= 3) waende.push({ name: Math.max(...zs) - Math.min(...zs) >= 5 ? 'Giebelwand' : Math.max(...zs) < ze ? 'Kniestock' : 'Außenwand Hochseite', pts }); }); })); }); }
+            if (pts.length >= 3) waende.push({ name: Math.max(...zs) - Math.min(...zs) >= 5 ? 'Giebelwand' : Math.max(...zs) < ze ? 'Kniestock' : 'Außenwand Hochseite', pts, innen: sax ? [-dir, 0] : [0, -dir] }); }); })); }); } // innen: Richtung der Wanddicke (in den Kern des Teils)
     const R = q => q.map(v => Math.round(v));
     const wl = waende;
     if (drehW) { const zuPlan = p => [p[0] * dc - p[1] * ds, p[0] * ds + p[1] * dc, ...p.slice(2)]; // Ergebnis zurück in den Plan
       new Set(teile.flatMap(T => T.eb)).forEach(e => { const a = e.a * dc - e.b * ds, b = e.a * ds + e.b * dc; e.a = a; e.b = b; });
-      flaechen.forEach((q, k) => { flaechen[k] = q.map(zuPlan); }); waende.forEach(w => { w.pts = w.pts.map(zuPlan); }); roh.forEach(r => { r.q = r.q.map(zuPlan); }); }
+      flaechen.forEach((q, k) => { flaechen[k] = q.map(zuPlan); }); waende.forEach(w => { w.pts = w.pts.map(zuPlan); w.innen = zuPlan(w.innen); }); roh.forEach(r => { r.q = r.q.map(zuPlan); }); }
     /* Dachflächenfenster: auf Fläche k, Mitte längs der Traufe (ab erster Traufecke), Unterkante über Rohfußboden des obersten
        Geschosses (an der Dachunterseite gemessen), Breite × Höhe (Höhe entlang der Schräge) */
     /* Dachflächenfenster: Bezug ist die Traufkante (tiefste waagrechte Kante der Fläche, „Mitte“ = Abstand von deren Ecke), sonst die
@@ -758,7 +769,7 @@
       let n = [e[1] * uu[2] - e[2] * uu[1], e[2] * uu[0] - e[0] * uu[2], e[0] * uu[1] - e[1] * uu[0]]; if (n[2] < 0) n = n.map(v => -v);
       const ueberlappt = !frei(m); vor.push([m - B / 2, m + B / 2, t0, t0 + Hh]); belegt.set(k, vor);
       return { id: w.id || 'df' + (i + 1), nr: i + 1, flaeche: k, breite: B, hoehe: Hh, unterkante: lim(w.unterkante, 0, 20000, 1000), e, u: uu, n, mitte: Math.round(m), passt: passtBei(m), ueberlappt, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
-    return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R) })),
+    return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R), innen: w.innen.map(v => Math.round(v * 1e6) / 1e6) })),
       teile: teile.map(T => { const zonen = T.zonen.map(Z => Z.map(Math.round)); return { rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...zonen.map(Z => Z[k]))), zonen, kern: T.kern.map(Z => Z.map(Math.round)), first: T.alongX ? 'x' : 'y', innen: T.innen, typ: T.typ || null, ebenen: T.eb }; }),
       stuecke: roh.map(({ e, q }) => ({ q: q.map(c => [c[0], c[1]]), e })), dreh: drehW ? [dc, ds] : null, // sichtbare konvexe Stücke mit Ebene (Kehlbalkenlage)
       firsthoehe: Math.round(Math.max(...flaechen.flat().map(q => q[2]))), traufhoehe: Math.round(ze) };
