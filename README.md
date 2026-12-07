@@ -310,6 +310,10 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Schleppdach im Dachgeschoss nur, solange es an der Außenwand des Streifens noch 1 m über dem Boden liegt; sonst flacheres
   Pultdach (vorher lag das Dach eines 4 m tiefen Streifens unter dem Fußboden, Raumvolumen IFC ≠ Flächenliste).
 - Giebel über einem niedrigeren Anbau ohne Spalt in einem Stück.
+- Flächenliste (CSV) für Räume unter dem ausgebauten Dach: Außenwände nur bis unter das Dach (Kniestock, Giebeldreieck; vorher
+  volle Raumhöhe, z. B. 14,5 statt 5,1 m²), „Decke an Außenluft/Dach“ = Grundrissfläche unter dem Dach, ebener Rest
+  (Kehlbalkenlage) als „Decke unter unbeheizt“ (Spitzboden), neue Spalten „Dach geneigt N … NW“ mit der wahren Dachfläche nach
+  Himmelsrichtung. Test in `testhaeuser.test.js` (alle Formen: Summen stimmen, Wände gekürzt).
 - Nacharbeit-Liste: Dachfenster mit der eingestellten Unterkante (vorher immer 100 cm), Bezug (Rohfußboden Dachgeschoss bzw.
   Oberkante oberster Decke), Mitte ab Traufecke und Nummer wie im Dach-Reiter; nicht passende Fenster als solche markiert.
 - Neu `test/ifc_umriss_test.py [anzahl] [startwert]` (in `npm run test:ifc` mit 16): Rasterumrisse als Dachgeschoss, alle Formen,

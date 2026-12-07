@@ -56,6 +56,17 @@ for (const [name, soll] of Object.entries(raumtool)) { const l = GMIFC.flaechenL
   const l90 = GMIFC.flaechenListe(d, { nord: 90 }), w90 = l90.find(x => x.geschoss === 'EG' && x.raum === 'Wohnen'); assert.ok(Math.abs(w90.oeffnungen.O - 1.95) < 0.01, 'Nord gedreht: Fenster nach Osten');
   const csv = GMIFC.flaechenCSV(d, {}); assert.ok(csv.startsWith('\ufeff"Geschoss";') && /"EG";"Wohnen";.*;39,54;2,50;98,8\d;/.test(csv) && /"Summe"/.test(csv), 'CSV');
   console.log('ok  Flächenliste je Raum'); }
+// Räume unter dem ausgebauten Dach: Wände nur bis unter das Dach, Decke = geneigte Dachflächen (nach Richtung) + ebener Rest
+{ for (const form of ['sattel', 'walm', 'pult', 'zelt']) { const d = haeuser.Testhaus_A_Mehrgeschoss(); d.dach = { ...d.dach, form, bezug: 'boden', kniestock: 900, neigung: 40 };
+    const top = GM.dach(d, d.dach).geschoss, voll = haeuser.Testhaus_A_Mehrgeschoss(); voll.dach = { ...voll.dach, form: 'kein' };
+    const L = GMIFC.flaechenListe(d, {}).filter(r => r.geschoss === d.geschosse.find(f => f.id === top).name), V = GMIFC.flaechenListe(voll, {}).filter(r => L.some(x => x.raum === r.raum && x.geschoss === r.geschoss));
+    assert.ok(L.length, form + ': keine Räume unter dem Dach');
+    for (const r of L) { const v = V.find(x => x.raum === r.raum), cosA = Math.cos(40 * Math.PI / 180), proj = Object.values(r.dach).reduce((a, b) => a + b, 0) * cosA, eben = r.decke.unbeheizt + r.decke.raum;
+      assert.ok(form === 'zelt' || Math.abs(r.decke.aussen - proj) < 0.02 * r.flaeche_m2 + 0.02, form + ' ' + r.raum + ': Decke an Dach (Grundriss) ' + r.decke.aussen.toFixed(2) + ' ≠ geneigte Flächen × cos ' + proj.toFixed(2));
+      assert.ok(form === 'zelt' || Math.abs(proj + eben - r.flaeche_m2) < 0.02 * r.flaeche_m2 + 0.02, /* Zeltdach: Flächen verschieden steil */ form + ' ' + r.raum + ': Dach ' + proj.toFixed(2) + ' + eben ' + eben.toFixed(2) + ' ≠ ' + r.flaeche_m2.toFixed(2));
+      const aw = Object.values(r.aussenwand).reduce((a, b) => a + b, 0) + Object.values(r.oeffnungen).reduce((a, b) => a + b, 0), aw0 = Object.values(v.aussenwand).reduce((a, b) => a + b, 0) + Object.values(v.oeffnungen).reduce((a, b) => a + b, 0);
+      assert.ok(aw <= aw0 + 0.01 && (aw0 < 0.1 || aw < aw0), form + ' ' + r.raum + ': Außenwand unter dem Dach nicht gekürzt (' + aw.toFixed(2) + ' von ' + aw0.toFixed(2) + ')'); } }
+  console.log('ok  Flächenliste unter dem ausgebauten Dach: Wände gekürzt, Dachflächen nach Richtung'); }
 // Leistung (Node): großes MFH in Millisekunden, Grenzwerte großzügig für langsame Rechner
 { const t = f => { const a = Date.now(); f(); return Date.now() - a; }, d = haeuser.Testhaus_E_MFH24_lang();
   const ms = { pruefen: t(() => GMIFC.pruefen(d)), ifc: t(() => GMIFC.exportIFC(d)), dach: t(() => GM.dach(d, d.dach)) };
