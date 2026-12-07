@@ -126,5 +126,9 @@ assert.strictEqual(exportIFC(model, { zeit: Date.UTC(2026, 10, 25), bearbeiter: 
     const dd = mk('boden'); dd.dach.fenster = [{ flaeche: 0, unterkante: 1000, breite: 780, hoehe: 1180 }]; const DA = GM.dach(dd, dd.dach), w = DA.fenster[0];
     assert.ok(w && Math.abs(Math.hypot(...[0, 1, 2].map(i => w.ecken[3][i] - w.ecken[0][i])) - 1180) < 1 && Math.abs(w.ecken[0][2] - (1000 + DA.ebenen[0].dz)) < 1, 'Dachfenster-Geometrie');
     const td = exportIFC(dd); assert.ok(/IFCWINDOW\('[^']*',#\d+,'Dachfenster'/.test(td) && /IFCOPENINGELEMENT\('[^']*',#\d+,'\\X2\\00D6\\X0\\ffnung Dachfenster'/.test(td), 'Dachfenster im IFC');
-    console.log('ok  Dachflächenfenster: Öffnung in der Dachplatte'); } console.log('IFC geprüft');
+    // passt nicht (Unterkante über dem First): Prüfung meldet es, IFC ohne dieses Fenster
+    const dz = mk('boden'); dz.dach.fenster = [{ flaeche: 0, unterkante: 9000, breite: 780, hoehe: 1180 }]; const DZ = GM.dach(dz, dz.dach);
+    assert.ok(DZ.fenster[0] && DZ.fenster[0].passt === false, 'Dachfenster über dem First passt');
+    assert.ok(!/'Dachfenster'/.test(exportIFC(dz)), 'unpassendes Dachfenster im IFC'); assert.ok(require('../src/ifc.js').pruefen(dz).some(x => /Dachfenster 1 liegt nicht ganz/.test(x.text)), 'Prüfung ohne Dachfenster-Meldung');
+    console.log('ok  Dachflächenfenster: Öffnung in der Dachplatte, unpassendes gemeldet und weggelassen'); } console.log('IFC geprüft');
 })().catch(e => { console.error(e); process.exit(1); });

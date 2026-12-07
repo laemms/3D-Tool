@@ -743,7 +743,7 @@
       const at = (sx, tx) => [p0[0] + e[0] * sx + uu[0] * tx, p0[1] + e[1] * sx + uu[1] * tx, z00 + uu[2] * tx];
       let n = [e[1] * uu[2] - e[2] * uu[1], e[2] * uu[0] - e[0] * uu[2], e[0] * uu[1] - e[1] * uu[0]]; if (n[2] < 0) n = n.map(v => -v);
       const ueberlappt = !frei(m); vor.push([m - B / 2, m + B / 2, t0, t0 + Hh]); belegt.set(k, vor);
-      return { id: w.id || 'df' + (i + 1), nr: i + 1, flaeche: k, breite: B, hoehe: Hh, e, u: uu, n, mitte: Math.round(m), passt: passtBei(m), ueberlappt, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
+      return { id: w.id || 'df' + (i + 1), nr: i + 1, flaeche: k, breite: B, hoehe: Hh, unterkante: lim(w.unterkante, 0, 20000, 1000), e, u: uu, n, mitte: Math.round(m), passt: passtBei(m), ueberlappt, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
     return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R) })),
       teile: teile.map(T => { const zonen = T.zonen.map(Z => Z.map(Math.round)); return { rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...zonen.map(Z => Z[k]))), zonen, kern: T.kern.map(Z => Z.map(Math.round)), first: T.alongX ? 'x' : 'y', innen: T.innen, typ: T.typ || null, ebenen: T.eb }; }),
       stuecke: roh.map(({ e, q }) => ({ q: q.map(c => [c[0], c[1]]), e })), // sichtbare konvexe Stücke mit Ebene (Kehlbalkenlage)

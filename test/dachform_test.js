@@ -51,6 +51,7 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
       const sep = (A, B) => [A, B].some(P => P.some((p, i) => { const r = P[(i + 1) % 4], nx = r[1] - p[1], ny = p[0] - r[0], pa = A.map(c => c[0] * nx + c[1] * ny), pb = B.map(c => c[0] * nx + c[1] * ny); return Math.max(...pa) <= Math.min(...pb) + 1 || Math.max(...pb) <= Math.min(...pa) + 1; }));
       if (!w.ueberlappt && DF.fenster.some(v => v.nr < w.nr && v.flaeche === w.flaeche && v.passt && !sep(v.ecken, w.ecken))) out.push(wo + ': Dachfenster ' + w.nr + ' überschneidet ein anderes (nicht gemeldet)'); }); }
   return out; }
+if (require.main !== module) module.exports = { pruef }; else {
 const formen = ['sattel', 'walm', 'pult', 'zelt'], befunde = []; let n = 0, mehr = 0;
 for (let s = START; s < START + ANZ; s++) { const u = umriss(s); if (!u) continue; const g = haus(u.p);
   const doc = { geschosse: [{ id: 'eg', name: 'EG', ...g, niveau_mm: 0, geschossHoehe_mm: 2800 }] }, U = GM.umrisse(doc.geschosse[0]);
@@ -64,3 +65,4 @@ for (let s = 0; s <= Math.ceil(ANZ / 3); s++) { const p = s ? baZufall(s).p : bs
     n++; if (DA.teile.length > 1) mehr++; befunde.push(...pruef(doc, d, (s ? 'Zufall ' + s : 'Beispielhaus') + ' ' + form + '/' + bezug, U)); } }
 console.log((befunde.length ? 'FEHLER ' : 'ok  ') + 'Dachformen: ' + n + ' Dächer (' + mehr + ' mehrteilig) ohne Überschneidung, Lücke, offene Stufe (' + ((Date.now() - t0) / 1000).toFixed(1) + ' s)' + (befunde.length ? '\n  ' + befunde.slice(0, +(process.env.N || 15)).join('\n  ') + (befunde.length > 15 ? '\n  … ' + befunde.length + ' Befunde' : '') : ''));
 assert.strictEqual(befunde.length, 0);
+}
