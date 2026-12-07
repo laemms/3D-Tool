@@ -5,7 +5,7 @@
    2. die sichtbare Fläche ist dort die höchste der Dachteile, deren Zone den Punkt enthält (Hüllfläche),
    3. jeder Punkt im Haus hat Dach über sich, keine Lücke innerhalb der Zonen,
    4. kein Überstand eines Teils liegt über dem Haus eines anderen (Überstände nur außen),
-   5. jede Stufe im Dach über dem Haus, die höher ist als die Dachdicke, schließt eine Wand (kalter Dachraum),
+   5. jede Stufe im Dach über dem Haus, die höher ist als die Dachdicke, schließt eine Wand (kalter Dachraum: ab Decke, Dachgeschoss: ab unterem Dach),
    6. Flächen sind eben, einfach (ohne Selbstschnitt), die Ebene aus allen Punkten (Newell) trifft sie,
    7. Dachfenster (zwei je Fläche, freie Lage): als passend gemeldete liegen ganz auf der Fläche und in der Dachebene.
    node test/dachform_test.js [umrisse] [startwert] */
@@ -15,7 +15,7 @@ const inP = (q, x, y) => { let c = false; for (let i = 0, j = q.length - 1; i < 
 const zE = (e, x, y) => e.a * x + e.b * y + e.c;
 // Abstand eines Punkts zum Rand eines Polygons (Koordinaten sind auf mm gerundet: Treffer näher als 1 mm am Rand zählen nicht)
 const randAbst = (q, x, y) => Math.min(...q.map((a, i) => { const b = q[(i + 1) % q.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, s = L2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0; return Math.hypot(a[0] + s * dx - x, a[1] + s * dy - y); }));
-function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo + ': kein Dach']; const top = doc.geschosse.find(f => f.id === DA.geschoss), zDecke = (top.niveau_mm || 0) + (top.geschossHoehe_mm || 2800);
+function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo + ': kein Dach']; const top = doc.geschosse.find(f => f.id === DA.geschoss), zDecke = (top.niveau_mm || 0) + (d.bezug === 'boden' ? 0 : top.geschossHoehe_mm || 2800); // Dachgeschoss: Stufen über dem unteren Dach schließen Dachwände
   const out = [], F = DA.flaechen, Z = DA.teile.flatMap(T => T.zonen), kern = DA.teile.flatMap(T => T.kern || [T.rect]), xs = Z.flatMap(z => [z[0], z[2]]), ys = Z.flatMap(z => [z[1], z[3]]), st = 113;
   const imZ = (z, x, y) => x > z[0] && x < z[2] && y > z[1] && y < z[3], env = (x, y) => DA.teile.reduce((m, T) => (T.zonen.some(z => imZ(z, x, y)) ? Math.max(m, Math.min(...T.ebenen.map(e => zE(e, x, y)))) : m), -Infinity);
   F.forEach((q, k) => { const e = DA.ebenen[k], fehl = Math.max(...q.map(c => Math.abs(zE(e, c[0], c[1]) - c[2]))); if (fehl > 2) out.push(wo + ': Fläche ' + k + ' nicht eben (' + Math.round(fehl) + ' mm)');
@@ -33,7 +33,7 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
     if (DA.teile.some(T => T.zonen.some(z => imZ(z, x, y) && !(T.kern || [T.rect]).some(K => K === z || (K[0] === z[0] && K[1] === z[1] && K[2] === z[2] && K[3] === z[3]))) && kern.some(K => imZ(K, x, y)))) ueber++; }
   if (doppelt) out.push(wo + ': ' + doppelt + ' Punkte unter zwei Flächen' + wo2); if (ohne) out.push(wo + ': ' + ohne + ' Punkte im Haus ohne Dach'); if (luecke) out.push(wo + ': ' + luecke + ' Punkte Lücke im Dach');
   if (falsch) out.push(wo + ': ' + falsch + ' Punkte nicht die höchste Fläche'); if (ueber) out.push(wo + ': ' + ueber + ' Punkte Überstand über dem Haus');
-  if (d.bezug !== 'boden') { // offene Stufen über dem Haus
+  { // offene Stufen über dem Haus (beide Dachräume)
     const vis = (x, y) => { for (let k = 0; k < F.length; k++) if (inP(F[k], x, y)) return zE(DA.ebenen[k], x, y); return null; };
     const wand = (x, y, z) => DA.waende.some(w => { const P = w.pts, a = P[0], b = P.find(q => Math.hypot(q[0] - a[0], q[1] - a[1]) > 10); if (!b) return false; const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
       if (Math.abs((x - a[0]) * u[1] - (y - a[1]) * u[0]) > 30) return false; return inP(P.map(q => [(q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1], q[2]]), (x - a[0]) * u[0] + (y - a[1]) * u[1], z); });

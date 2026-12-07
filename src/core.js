@@ -614,7 +614,9 @@
       else if (T.typ === 'pult') { // Hochkante nirgends über dem Nachbardach (an dessen Traufe also flach auf Traufhöhe)
         const hb0 = T.hoch === 'b0', N = T.nb.r, bk = hb0 ? B0 : B1, c0 = Math.max(A0, alongX ? N.x0 : N.y0), c1 = Math.min(A1, alongX ? N.x1 : N.y1); let zH = Infinity;
         for (let s = 0; s <= 20; s++) { const a = c0 + (c1 - c0) * s / 20, [x, y] = alongX ? [a, bk] : [bk, a]; zH = Math.min(zH, zEb(T.nb.eb, x, y)); }
-        const zLo = d.bezug === 'boden' ? Math.min(zH, Math.max(zH - (B1 - B0) * t, zb + 1000)) : Math.min(ze, zH), sp = Math.max(0, Math.min(t, (zH - zLo) / Math.max(B1 - B0, 1))); // im Dachgeschoss: Außenwand mindestens 1 m hoch, soweit das Nachbardach reicht
+        /* im Dachgeschoss: Außenwand mindestens 1 m hoch, soweit das Nachbardach reicht; reicht es nicht einmal 1 m über den Boden (Traufe ohne
+           Kniestock), ein Flachdach in Geschosshöhe (Anbau): sonst hätte der Raum darunter keine Höhe */
+        const flachDG = d.bezug === 'boden' && zH < zb + 1000, zLo = flachDG ? zb + H : d.bezug === 'boden' ? Math.min(zH, Math.max(zH - (B1 - B0) * t, zb + 1000)) : Math.min(ze, zH), sp = flachDG ? 0 : Math.max(0, Math.min(t, (zH - zLo) / Math.max(B1 - B0, 1)));
         fl.push(box((a, b) => zLo + (hb0 ? B1 - b : b - B0) * sp)); }
       else if (d.form === 'flach') fl.push(box(() => ze));
       else if (d.form === 'pult') fl.push(box((a, b) => ze + (b - B0) * t));
@@ -684,30 +686,31 @@
     gruppen.forEach(G => verschmelzen(G.qs).forEach(q => { const p = G.qs.length === 1 ? q : mitZ(ecke(glatt(q)), G.e); if (p.length >= 3 && flaecheXY(p) > 100) { flaechen.push(p); ebenen.push(G.e); } }));
     /* Wände im kalten Dachraum (Dach auf der Decke): an Außenseiten der Kerne von der Decke bis unter das Dach (Giebel, Kniestock, Hochseite),
        an Grenzen zwischen Teilen, wo das Dach springt (Giebel über einem niedrigeren Anbau) */
-    const waende = [];
-    if (d.bezug !== 'boden') {
+    const waende = [], dg = d.bezug === 'boden'; // im Dachgeschoss nur Wände an Stufen zwischen Dachteilen (vom unteren Dach bis unter das obere), Außenwände kommen aus dem Grundriss
+    {
       const deckt = (T, x, y) => T.zonen.some(Z => inR(Z, x, y, 0.01)), alleEb = teile.flatMap(T => T.eb);
       const oben = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, zEb(T.eb, x, y)) : m), -Infinity);
       const unten = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c - e.dz))) : m), -Infinity);
       teile.forEach(T => { const reihe = T.alongX ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
         T.kern.forEach(K => reihe.forEach(s => { const sax = s[0] === 'x', c = K[SI[s]], dir = s[1] === '0' ? -1 : 1, lo = sax ? K[1] : K[0], hi = sax ? K[3] : K[2], pt = (u, off) => (sax ? [c + dir * off, u] : [u, c + dir * off]);
-          const frei = aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p - 1 && u < q + 1), /* ±1 mm: die Wand läuft ohne Spalt in den Giebel über einem Nachbarteil weiter */ us = new Set([lo + 0.5, hi - 0.5]);
+          const frei = dg ? [] : aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p - 1 && u < q + 1), /* ±1 mm: die Wand läuft ohne Spalt in den Giebel über einem Nachbarteil weiter */ us = new Set([lo + 0.5, hi - 0.5]);
           frei.forEach(([p, q]) => [p, q].forEach(u => { us.add(u - 0.5); us.add(u + 0.5); }));
           for (let p = 0; p < alleEb.length; p++) for (let q = p + 1; q < alleEb.length; q++) { const F = alleEb[p], G = alleEb[q];
             for (const dc of [F.c - G.c, (F.c - F.dz) - (G.c - G.dz), F.c - F.dz - G.c, F.c - G.c + G.dz]) { const da = F.a - G.a, db = F.b - G.b, u = sax ? (Math.abs(db) > 1e-12 ? -(da * c + dc) / db : NaN) : (Math.abs(da) > 1e-12 ? -(db * c + dc) / da : NaN); if (u > lo && u < hi) us.add(u); } }
           teile.forEach(Q => Q.zonen.forEach(Z => [sax ? Z[1] : Z[0], sax ? Z[3] : Z[2]].forEach(u => { if (u > lo + 1 && u < hi - 1) { us.add(u - 0.5); us.add(u + 0.5); } })));
           // je Abschnitt zwischen Stützstellen linear: außen ganz, innen nur, wo die Unterseite dieses Teils über dem Dach dahinter liegt; nur über der Decke
-          const prof = [...us].filter(u => u >= lo && u <= hi).sort((p, q) => p - q).map(u => { const [xi, yi] = pt(u, -2), [xo, yo] = pt(u, 2), un = unten(xi, yi); return { u, un, g: Math.max(-1e6, Math.min(1e6, un - oben(xo, yo))) }; }), stk = []; // außen ohne Dach dahinter: g begrenzt (sonst ∞/∞)
+          const prof = [...us].filter(u => u >= lo && u <= hi).sort((p, q) => p - q).map(u => { const [xi, yi] = pt(u, -2), [xo, yo] = pt(u, 2), un = unten(xi, yi), ob = oben(xo, yo); return { u, un, ob: dg ? Math.max(zb, ob) : zb, g: Math.max(-1e6, Math.min(1e6, un - ob)) }; }), stk = []; // außen ohne Dach dahinter: g begrenzt (sonst ∞/∞)
           for (let k = 1; k < prof.length; k++) { const p = prof[k - 1], q = prof[k], L = q.u - p.u; if (L < 1e-6 || p.un === -Infinity || q.un === -Infinity) continue;
             const ab = (f0, f1) => (f0 > 0 && f1 > 0 ? [0, 1] : f0 <= 0 && f1 <= 0 ? null : f0 > 0 ? [0, f0 / (f0 - f1)] : [f0 / (f0 - f1), 1]);
             let w = istAussen((p.u + q.u) / 2) ? [0, 1] : ab(p.g, q.g); if (!w) continue;
             const v = ab(p.un - zb, q.un - zb); if (!v) continue; w = [Math.max(w[0], v[0]), Math.min(w[1], v[1])]; if (w[1] - w[0] < 1e-9) continue;
-            stk.push(w.map(f => [p.u + L * f, p.un + (q.un - p.un) * f])); }
+            stk.push(w.map(f => [p.u + L * f, p.un + (q.un - p.un) * f, p.ob + (q.ob - p.ob) * f])); }
           const runs = []; stk.forEach(([A, B]) => { const r = runs[runs.length - 1]; if (r && Math.abs(r[r.length - 1][0] - A[0]) < 1e-6) r.push(B); else runs.push([A, B]); });
           runs.forEach(run => { const top = []; // Punkte auf einer Geraden weglassen (Abstand zur Geraden durch die behaltenen Nachbarn unter 0,5 mm)
             run.forEach(q => { while (top.length >= 2) { const a = top[top.length - 2], b = top[top.length - 1], L = Math.hypot(q[0] - a[0], q[1] - a[1]); if (L > 1e-9 && Math.abs((b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0])) / L >= 0.5) break; top.pop(); } top.push(q); });
             if (top[top.length - 1][0] - top[0][0] < 10) return; const zs = top.map(q => q[1]); if (Math.max(...zs) <= zb + 10) return;
-            const pts = [[...pt(top[0][0], 0), zb], [...pt(top[top.length - 1][0], 0), zb], ...top.slice().reverse().map(([u, z]) => [...pt(u, 0), z])]
+            const unt = []; run.forEach(q => { const r = [q[0], q[2]]; while (unt.length >= 2) { const a = unt[unt.length - 2], b = unt[unt.length - 1], L = Math.hypot(r[0] - a[0], r[1] - a[1]); if (L > 1e-9 && Math.abs((b[0] - a[0]) * (r[1] - a[1]) - (b[1] - a[1]) * (r[0] - a[0])) / L >= 0.5) break; unt.pop(); } unt.push(r); });
+            const pts = [...unt.map(([u, z]) => [...pt(u, 0), z]), ...top.slice().reverse().map(([u, z]) => [...pt(u, 0), z])]
               .filter((q, i, a) => { const r = a[(i + 1) % a.length]; return Math.hypot(q[0] - r[0], q[1] - r[1], q[2] - r[2]) > 1; });
             if (pts.length >= 3) waende.push({ name: Math.max(...zs) - Math.min(...zs) >= 5 ? 'Giebelwand' : Math.max(...zs) < ze ? 'Kniestock' : 'Außenwand Hochseite', pts }); }); })); }); }
     const R = q => q.map(v => Math.round(v));

@@ -296,6 +296,21 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Test `test/dach_test.js` (in `npm test`): Beispielhaus ohne Befund, 400 Zufallsdächer höchstens 2 % mit Befund (vorher 353 von
   800; jetzt 6 von 400, Restfälle: schräge Ecke ohne eigenes Dachteil, Kleinstnische).
 
+### IFC-Zellen, Anbau im Dachgeschoss (07.12.2026 nachmittags)
+
+- Große Zufallsläufe mit neuen Startwerten (500 Bestandsaufnahmen, 300 × 15 Bearbeitungen, 1 500 Fuzz-Schritte, 190 IFC mit bis zu
+  40 Bearbeitungen) fanden zwei IFC-Fehler bei mehrteiligem Dach im Dachgeschoss:
+  - Ein Teilstück eines Raums mit doppeltem Eckpunkt zerfiel beim Zerlegen in nichts und galt dadurch als „leer“ (über dem Dach)
+    → Raum zu klein (1,0 statt 1,65 m³). Zerlegen entfernt doppelte Punkte, ohne Teile gilt das Stück selbst; die Leer-Prüfungen
+    (auch „Wand ganz im Dach“) gelten nie für eine leere Liste.
+  - Prüfpunkte an Zellecken wurden zur Zellmitte verschoben – bei flachen Winkeln blieb ein Punkt im 1-mm-Toleranzband der
+    Nachbarzone und nahm deren höheres Dach → Raum ungeschnitten (17,5 statt 0,12 m³). Jetzt entlang der Winkelhalbierenden
+    mindestens 2 mm von beiden Kanten.
+- Schmaler Anbau im Dachgeschoss, an dem das Nachbardach nicht einmal 1 m über den Boden reicht (Traufe ohne Kniestock): flaches Dach
+  in Geschosshöhe statt eines Dachs auf Fußbodenhöhe (Raum ohne Höhe).
+- Stufen zwischen Dachteilen auch im Dachgeschoss mit Dachwänden geschlossen (vom unteren Dach bis unter das obere);
+  `dachform_test` prüft offene Stufen jetzt in beiden Dachräumen.
+
 ### Dachfenster, Kehlbalkenlage, Schleppdach (07.12.2026)
 
 - Dachflächenfenster: Unterkante bezog sich beim kalten Dachraum auf den Boden des obersten Geschosses (Fenster lag unter der
