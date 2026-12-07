@@ -569,7 +569,15 @@
     const fs = (doc.geschosse || []).filter(f => (f.waende || []).some(w => !isHilf(w))); if (!fs.length) return null;
     const top = fs[fs.length - 1], stp = stapeln((doc.geschosse || []).map(f => ({ id: f.id, name: f.name, lageFrei: f.lageFrei, g: f })))[top.id] || { dx: 0, dy: 0 };
     const U = umrisse(top); if (!U.length) return null;
-    const UU = U.map(u => u.map(q => [q[0] + stp.dx, q[1] + stp.dy])), us = UU[0], xs = UU.flat().map(q => q[0]), ys = UU.flat().map(q => q[1]);
+    const UW = U.map(u => u.map(q => [q[0] + stp.dx, q[1] + stp.dy]));
+    /* Haus schräg im Plan gezeichnet: Dach im gedrehten System rechnen (Richtung, in der die meisten Außenwände liegen, mind. die Hälfte des Umfangs),
+       Ergebnis zurückdrehen; Teile und Zonen bleiben im gedrehten System (dreh: [cos, sin], Plan → System x' = x·cos + y·sin, y' = −x·sin + y·cos) */
+    const drehW = (() => { const ws = []; let sum = 0; UW.forEach(u => u.forEach((p, i) => { const q = u[(i + 1) % u.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1) return; let a = Math.atan2(q[1] - p[1], q[0] - p[0]) % (Math.PI / 2); if (a < 0) a += Math.PI / 2; ws.push([a, L]); sum += L; }));
+      const nah = (a, b) => { const d0 = Math.abs(a - b) % (Math.PI / 2); return Math.min(d0, Math.PI / 2 - d0) < 0.0175; }; let best = 0, bl = 0;
+      ws.forEach(([a]) => { const l = ws.reduce((s2, [b, L]) => s2 + (nah(a, b) ? L : 0), 0); if (l > bl) { bl = l; best = a; } });
+      if (bl < 0.5 * sum) return 0; let m = 0, mw = 0; ws.forEach(([b, L]) => { if (!nah(best, b)) return; let d0 = b - best; if (d0 > Math.PI / 4) d0 -= Math.PI / 2; if (d0 < -Math.PI / 4) d0 += Math.PI / 2; m += d0 * L; mw += L; }); best += m / mw;
+      if (best > Math.PI / 4) best -= Math.PI / 2; if (best < -Math.PI / 4) best += Math.PI / 2; return Math.abs(best) < 0.0087 ? 0 : best; })(), dc = Math.cos(drehW), ds = Math.sin(drehW);
+    const UU = drehW ? UW.map(u => u.map(([x, y]) => [x * dc + y * ds, -x * ds + y * dc])) : UW, us = UU[0], xs = UU.flat().map(q => q[0]), ys = UU.flat().map(q => q[1]);
     const H = top.geschossHoehe_mm || 2800, niv = top.niveau_mm || 0, zb = d.bezug === 'boden' ? niv : niv + H, ze = zb + (Number(d.kniestock) || 0);
     const t = Math.tan(Math.max(0, Math.min(75, Number(d.neigung) || 0)) * Math.PI / 180), ut = Number(d.ueberTraufe) || 0, uo = Number(d.ueberOrtgang) || 0;
     const tw = Math.max(...top.waende.filter(w => w.ext && !isHilf(w)).map(w => w.t), 240), dk = Number(d.dicke) || 250;
@@ -693,7 +701,7 @@
       const unten = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c - e.dz))) : m), -Infinity);
       teile.forEach(T => { const reihe = T.alongX ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
         T.kern.forEach(K => reihe.forEach(s => { const sax = s[0] === 'x', c = K[SI[s]], dir = s[1] === '0' ? -1 : 1, lo = sax ? K[1] : K[0], hi = sax ? K[3] : K[2], pt = (u, off) => (sax ? [c + dir * off, u] : [u, c + dir * off]);
-          const frei = dg ? [] : aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p - 1 && u < q + 1), /* ±1 mm: die Wand läuft ohne Spalt in den Giebel über einem Nachbarteil weiter */ us = new Set([lo + 0.5, hi - 0.5]);
+          const frei = aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p - 1 && u < q + 1), /* ±1 mm: die Wand läuft ohne Spalt in den Giebel über einem Nachbarteil weiter */ us = new Set([lo + 0.5, hi - 0.5]);
           frei.forEach(([p, q]) => [p, q].forEach(u => { us.add(u - 0.5); us.add(u + 0.5); }));
           for (let p = 0; p < alleEb.length; p++) for (let q = p + 1; q < alleEb.length; q++) { const F = alleEb[p], G = alleEb[q];
             for (const dc of [F.c - G.c, (F.c - F.dz) - (G.c - G.dz), F.c - F.dz - G.c, F.c - G.c + G.dz]) { const da = F.a - G.a, db = F.b - G.b, u = sax ? (Math.abs(db) > 1e-12 ? -(da * c + dc) / db : NaN) : (Math.abs(da) > 1e-12 ? -(db * c + dc) / da : NaN); if (u > lo && u < hi) us.add(u); } }
@@ -702,7 +710,7 @@
           const prof = [...us].filter(u => u >= lo && u <= hi).sort((p, q) => p - q).map(u => { const [xi, yi] = pt(u, -2), [xo, yo] = pt(u, 2), un = unten(xi, yi), ob = oben(xo, yo); return { u, un, ob: dg ? Math.max(zb, ob) : zb, g: Math.max(-1e6, Math.min(1e6, un - ob)) }; }), stk = []; // außen ohne Dach dahinter: g begrenzt (sonst ∞/∞)
           for (let k = 1; k < prof.length; k++) { const p = prof[k - 1], q = prof[k], L = q.u - p.u; if (L < 1e-6 || p.un === -Infinity || q.un === -Infinity) continue;
             const ab = (f0, f1) => (f0 > 0 && f1 > 0 ? [0, 1] : f0 <= 0 && f1 <= 0 ? null : f0 > 0 ? [0, f0 / (f0 - f1)] : [f0 / (f0 - f1), 1]);
-            let w = istAussen((p.u + q.u) / 2) ? [0, 1] : ab(p.g, q.g); if (!w) continue;
+            const au = istAussen((p.u + q.u) / 2); if (dg && au) continue; let w = au ? [0, 1] : ab(p.g, q.g); if (!w) continue; // Dachgeschoss: Außenseiten trägt der Grundriss
             const v = ab(p.un - zb, q.un - zb); if (!v) continue; w = [Math.max(w[0], v[0]), Math.min(w[1], v[1])]; if (w[1] - w[0] < 1e-9) continue;
             stk.push(w.map(f => [p.u + L * f, p.un + (q.un - p.un) * f, p.ob + (q.ob - p.ob) * f])); }
           const runs = []; stk.forEach(([A, B]) => { const r = runs[runs.length - 1]; if (r && Math.abs(r[r.length - 1][0] - A[0]) < 1e-6) r.push(B); else runs.push([A, B]); });
@@ -715,6 +723,9 @@
             if (pts.length >= 3) waende.push({ name: Math.max(...zs) - Math.min(...zs) >= 5 ? 'Giebelwand' : Math.max(...zs) < ze ? 'Kniestock' : 'Außenwand Hochseite', pts }); }); })); }); }
     const R = q => q.map(v => Math.round(v));
     const wl = waende;
+    if (drehW) { const zuPlan = p => [p[0] * dc - p[1] * ds, p[0] * ds + p[1] * dc, ...p.slice(2)]; // Ergebnis zurück in den Plan
+      new Set(teile.flatMap(T => T.eb)).forEach(e => { const a = e.a * dc - e.b * ds, b = e.a * ds + e.b * dc; e.a = a; e.b = b; });
+      flaechen.forEach((q, k) => { flaechen[k] = q.map(zuPlan); }); waende.forEach(w => { w.pts = w.pts.map(zuPlan); }); roh.forEach(r => { r.q = r.q.map(zuPlan); }); }
     /* Dachflächenfenster: auf Fläche k, Mitte längs der Traufe (ab erster Traufecke), Unterkante über Rohfußboden des obersten
        Geschosses (an der Dachunterseite gemessen), Breite × Höhe (Höhe entlang der Schräge) */
     /* Dachflächenfenster: Bezug ist die Traufkante (tiefste waagrechte Kante der Fläche, „Mitte“ = Abstand von deren Ecke), sonst die
@@ -749,7 +760,7 @@
       return { id: w.id || 'df' + (i + 1), nr: i + 1, flaeche: k, breite: B, hoehe: Hh, unterkante: lim(w.unterkante, 0, 20000, 1000), e, u: uu, n, mitte: Math.round(m), passt: passtBei(m), ueberlappt, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
     return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R) })),
       teile: teile.map(T => { const zonen = T.zonen.map(Z => Z.map(Math.round)); return { rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...zonen.map(Z => Z[k]))), zonen, kern: T.kern.map(Z => Z.map(Math.round)), first: T.alongX ? 'x' : 'y', innen: T.innen, typ: T.typ || null, ebenen: T.eb }; }),
-      stuecke: roh.map(({ e, q }) => ({ q: q.map(c => [c[0], c[1]]), e })), // sichtbare konvexe Stücke mit Ebene (Kehlbalkenlage)
+      stuecke: roh.map(({ e, q }) => ({ q: q.map(c => [c[0], c[1]]), e })), dreh: drehW ? [dc, ds] : null, // sichtbare konvexe Stücke mit Ebene (Kehlbalkenlage)
       firsthoehe: Math.round(Math.max(...flaechen.flat().map(q => q[2]))), traufhoehe: Math.round(ze) };
   }
 
@@ -767,7 +778,8 @@
     if (!DA || !DA.ebenen || !DA.ebenen.length) return Infinity;
     if (!DA.teile || DA.teile.length < 2) return Math.min(...DA.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz));
     // mehrere Dachteile: höchste Unterseite der Teile, die den Punkt überdecken (Kehlen = Maximum)
-    const z = DA.teile.filter(T => (T.zonen || [T.fp]).some(Q => x >= Q[0] - 1 && x <= Q[2] + 1 && y >= Q[1] - 1 && y <= Q[3] + 1)).map(T => Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)));
+    const [xz, yz] = DA.dreh ? [x * DA.dreh[0] + y * DA.dreh[1], -x * DA.dreh[1] + y * DA.dreh[0]] : [x, y]; // Zonen im gedrehten System
+    const z = DA.teile.filter(T => (T.zonen || [T.fp]).some(Q => xz >= Q[0] - 1 && xz <= Q[2] + 1 && yz >= Q[1] - 1 && yz <= Q[3] + 1)).map(T => Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)));
     return z.length ? Math.max(...z) : Infinity; }
   /* ---- Wohneinheiten (Mehrfamilienhaus) ----
      Allgemeine Räume (unbeheizt, Treppenhaus, Keller, Technik …) gehören zu keiner Wohnung. Die übrigen Räume eines Geschosses hängen

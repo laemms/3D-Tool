@@ -308,8 +308,12 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
     mindestens 2 mm von beiden Kanten.
 - Schmaler Anbau im Dachgeschoss, an dem das Nachbardach nicht einmal 1 m über den Boden reicht (Traufe ohne Kniestock): flaches Dach
   in Geschosshöhe statt eines Dachs auf Fußbodenhöhe (Raum ohne Höhe).
-- Stufen zwischen Dachteilen auch im Dachgeschoss mit Dachwänden geschlossen (vom unteren Dach bis unter das obere);
-  `dachform_test` prüft offene Stufen jetzt in beiden Dachräumen.
+- Stufen zwischen Dachteilen auch im Dachgeschoss mit Dachwänden geschlossen (vom unteren Dach bis unter das obere; Außenseiten
+  trägt weiter der Grundriss); `dachform_test` prüft offene Stufen jetzt in beiden Dachräumen.
+- Haus schräg im Plan gezeichnet (z. B. 30° gedreht): vorher Treppen aus Rasterzellen, mehrere Dachteile, Dach nicht parallel zu
+  den Wänden. Jetzt wird das Dach in der Richtung gerechnet, in der die meisten Außenwände liegen (mind. die Hälfte des Umfangs),
+  und zurückgedreht; Teile und Zonen im gedrehten System (`dreh`), Dachunterseite, IFC-Zellen und Zonenlinien drehen mit.
+  `dachform_test` (jeder vierte Umriss gedreht) und `ifc_umriss_test` (jeder dritte) prüfen das mit.
 
 ### Dachfenster, Kehlbalkenlage, Schleppdach (07.12.2026)
 

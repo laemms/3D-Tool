@@ -122,8 +122,8 @@
       if (zellen.flatMap(Q => eckenUndMitte(Q, 0.002)).every(l => { const q = plan(l); return GM.dachUnten(DA, q[0], q[1]) - boden <= 5; })) return [null, null, true]; // ganz über der Dachunterseite (Traufe ohne Kniestock)
       const grob = DA.teile && DA.teile.length > 1 ? zerlegen(prof, teilLinien(DA).map(lin), 1e-4, true) : null; // Zellen je Dachteil (Profil nur an den Teilgrenzen geteilt; Splitter unter 1 cm² fallen weg)
       if (!DA.teile || DA.teile.length < 2) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop); return [b, t, false]; }
-      const teilVon = Q => { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]), [x, y] = plan(c); let best = null, bz = -Infinity;
-        DA.teile.forEach((T, i) => { if (!(T.zonen || [T.fp]).some(Q => x >= Q[0] - 1 && x <= Q[2] + 1 && y >= Q[1] - 1 && y <= Q[3] + 1)) return; const z = Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)); if (z > bz) { bz = z; best = i; } }); return best; };
+      const teilVon = Q => { const c = Q.reduce((s2, q) => [s2[0] + q[0] / Q.length, s2[1] + q[1] / Q.length], [0, 0]), [x, y] = plan(c), [xz, yz] = DA.dreh ? [x * DA.dreh[0] + y * DA.dreh[1], -x * DA.dreh[1] + y * DA.dreh[0]] : [x, y]; let best = null, bz = -Infinity;
+        DA.teile.forEach((T, i) => { if (!(T.zonen || [T.fp]).some(Q => xz >= Q[0] - 1 && xz <= Q[2] + 1 && yz >= Q[1] - 1 && yz <= Q[3] + 1)) return; const z = Math.min(...T.ebenen.map(e => e.a * x + e.b * y + e.c - e.dz)); if (z > bz) { bz = z; best = i; } }); return best; };
       let tz = grob.map(teilVon);
       { const V = vereinen(grob, tz); grob.splice(0, grob.length, ...V.zellen.map(Q => Q.filter((c, i) => { const d = Q[(i + 1) % Q.length]; return Math.abs(c[0] - d[0]) > 1e-7 || Math.abs(c[1] - d[1]) > 1e-7; }))); tz = V.teil; } // Nachbarzellen desselben Teils zusammenfassen: weniger Teilkörper; doppelte Punkte weg
       if (tz.every(t => t != null && t === tz[0])) { const [b, t] = CLIP(EX(prof, h, 0), fi, o, u, prof.map(plan), ztop, DA.teile[tz[0]].ebenen); return [b, t, false]; }
@@ -447,7 +447,7 @@
     L.push(...zonenLinien(DA)); return L; }
   // Kanten der Dachzonen (Kerne, Verlängerungen, Überstände) als Linien, ohne Doppelte
   function zonenLinien(DA) { const xs = new Set(), ys = new Set(); DA.teile.forEach(T => (T.zonen || [T.fp]).forEach(Q => { xs.add(Q[0]); xs.add(Q[2]); ys.add(Q[1]); ys.add(Q[3]); }));
-    return [...[...xs].map(x => [1, 0, -x]), ...[...ys].map(y => [0, 1, -y])]; }
+    const [c, s] = DA.dreh || [1, 0]; return [...[...xs].map(x => [c, s, -x]), ...[...ys].map(y => [-s, c, -y])]; } // gedrehtes System: x' = x·c + y·s, y' = −x·s + y·c
   /* Ecken und Mitte einer Zelle (Mitte: ohne Dachteil darüber ist die Unterseite unendlich hoch, das zeigen die Ecken auf dem Rand nicht) */
   /* Ecken leicht nach innen (d: 2 mm in den Einheiten der Zelle), damit eine Ecke auf der Grenze zweier Dachzonen sicher zur Zelle gehört
      (dachUnten nimmt auf der Grenze das Maximum beider Zonen: eine Wand ganz unter dem niedrigeren Dach galt sonst als teils frei) */

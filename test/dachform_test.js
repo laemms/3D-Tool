@@ -16,8 +16,9 @@ const zE = (e, x, y) => e.a * x + e.b * y + e.c;
 // Abstand eines Punkts zum Rand eines Polygons (Koordinaten sind auf mm gerundet: Treffer näher als 1 mm am Rand zählen nicht)
 const randAbst = (q, x, y) => Math.min(...q.map((a, i) => { const b = q[(i + 1) % q.length], dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, s = L2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0; return Math.hypot(a[0] + s * dx - x, a[1] + s * dy - y); }));
 function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo + ': kein Dach']; const top = doc.geschosse.find(f => f.id === DA.geschoss), zDecke = (top.niveau_mm || 0) + (d.bezug === 'boden' ? 0 : top.geschossHoehe_mm || 2800); // Dachgeschoss: Stufen über dem unteren Dach schließen Dachwände
-  const out = [], F = DA.flaechen, Z = DA.teile.flatMap(T => T.zonen), kern = DA.teile.flatMap(T => T.kern || [T.rect]), xs = Z.flatMap(z => [z[0], z[2]]), ys = Z.flatMap(z => [z[1], z[3]]), st = 113;
-  const imZ = (z, x, y) => x > z[0] && x < z[2] && y > z[1] && y < z[3], env = (x, y) => DA.teile.reduce((m, T) => (T.zonen.some(z => imZ(z, x, y)) ? Math.max(m, Math.min(...T.ebenen.map(e => zE(e, x, y)))) : m), -Infinity);
+  const out = [], F = DA.flaechen, Z = DA.teile.flatMap(T => T.zonen), kern = DA.teile.flatMap(T => T.kern || [T.rect]), [c0, s0] = DA.dreh || [1, 0], ecken = Z.flatMap(z => [[z[0], z[1]], [z[2], z[1]], [z[2], z[3]], [z[0], z[3]]].map(([x, y]) => [x * c0 - y * s0, x * s0 + y * c0])), xs = ecken.map(q => q[0]), ys = ecken.map(q => q[1]), st = 113;
+  const [dc, ds] = DA.dreh || [1, 0], imZ = (z, x, y) => { const xz = x * dc + y * ds, yz = -x * ds + y * dc; return xz > z[0] && xz < z[2] && yz > z[1] && yz < z[3]; }, // Zonen im gedrehten System
+    env = (x, y) => DA.teile.reduce((m, T) => (T.zonen.some(z => imZ(z, x, y)) ? Math.max(m, Math.min(...T.ebenen.map(e => zE(e, x, y)))) : m), -Infinity);
   F.forEach((q, k) => { const e = DA.ebenen[k], fehl = Math.max(...q.map(c => Math.abs(zE(e, c[0], c[1]) - c[2]))); if (fehl > 2) out.push(wo + ': Fläche ' + k + ' nicht eben (' + Math.round(fehl) + ' mm)');
     // Punkte (auf mm gerundet) passen zur Ebene aus allen Punkten (Newell; IFC und Ansicht nehmen die Dachebene selbst)
     { const qm = q.map(c => [c[0] - q[0][0], c[1] - q[0][1], c[2] - q[0][2]]), n = qm.reduce((m, c, i) => { const d = qm[(i + 1) % qm.length]; return [m[0] + (c[1] - d[1]) * (c[2] + d[2]), m[1] + (c[2] - d[2]) * (c[0] + d[0]), m[2] + (c[0] - d[0]) * (c[1] + d[1])]; }, [0, 0, 0]), m = q.reduce((s2, c) => s2.map((v, j) => v + c[j] / q.length), [0, 0, 0]);
@@ -35,12 +36,13 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
   if (falsch) out.push(wo + ': ' + falsch + ' Punkte nicht die höchste Fläche'); if (ueber) out.push(wo + ': ' + ueber + ' Punkte Überstand über dem Haus');
   { // offene Stufen über dem Haus (beide Dachräume)
     const vis = (x, y) => { for (let k = 0; k < F.length; k++) if (inP(F[k], x, y)) return zE(DA.ebenen[k], x, y); return null; };
-    const wand = (x, y, z) => DA.waende.some(w => { const P = w.pts, a = P[0], b = P.find(q => Math.hypot(q[0] - a[0], q[1] - a[1]) > 10); if (!b) return false; const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
+    const wand = (x, y, z) => DA.waende.some(w => { const P = w.pts, a = P[0], b = P.reduce((m, q) => (Math.hypot(q[0] - a[0], q[1] - a[1]) > Math.hypot(m[0] - a[0], m[1] - a[1]) ? q : m), a); if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 10) return false; const L = Math.hypot(b[0] - a[0], b[1] - a[1]), u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L];
       if (Math.abs((x - a[0]) * u[1] - (y - a[1]) * u[0]) > 30) return false; return inP(P.map(q => [(q[0] - a[0]) * u[0] + (q[1] - a[1]) * u[1], q[2]]), (x - a[0]) * u[0] + (y - a[1]) * u[1], z); });
     let offen = 0, ort = ''; F.forEach((q, k) => q.forEach((A, i) => { const B = q[(i + 1) % q.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]); if (L < 60) return; const nx = (B[1] - A[1]) / L, ny = -(B[0] - A[0]) / L, T = DA.teile.find(T => T.ebenen.includes(DA.ebenen[k]));
       for (let s = 30; s < L - 30; s += 150) { const x = A[0] + (B[0] - A[0]) * s / L, y = A[1] + (B[1] - A[1]) * s / L, z1 = zE(DA.ebenen[k], x, y), dz = z1 - Math.min(...T.ebenen.map(e => zE(e, x, y) - e.dz)); // Unterseite des Teils (konvex: tiefste versetzte Ebene)
         for (const sg of [1, -1]) { const xo = x + nx * sg * 6, yo = y + ny * sg * 6, xi = x - nx * sg * 6, yi = y - ny * sg * 6; if (inP(q, xo, yo)) continue; const z2 = vis(xo, yo); if (z2 == null || z1 - dz <= Math.max(z2, zDecke) + 10) continue; // darunter schließt die Außenwand des Geschosses
-          if (!kern.some(K => imZ(K, xi, yi))) continue; if (!wand(x, y, (z1 - dz + Math.max(z2, zDecke)) / 2)) { offen++; if (!ort) ort = ' (' + Math.round(x) + '/' + Math.round(y) + ' z ' + Math.round(z2) + '…' + Math.round(z1) + ')'; } } } }));
+          if (!kern.some(K => imZ(K, xi, yi))) continue; if (d.bezug === 'boden' && U.some(u => randAbst(u, x, y) < 400)) continue; // Dachgeschoss: an der Außenwand schließt die Wand des Grundrisses bis unter das Dach
+          if (!wand(x, y, (z1 - dz + Math.max(z2, zDecke)) / 2)) { offen++; if (!ort) ort = ' (' + Math.round(x) + '/' + Math.round(y) + ' z ' + Math.round(z2) + '…' + Math.round(z1) + ')'; } } } }));
     if (offen) out.push(wo + ': ' + offen + ' offene Stufen im Dach' + ort); }
   // Dachfenster auf jeder geneigten Fläche (freie Lage): passt eines, liegt es ganz auf der Fläche und überschneidet kein anderes
   const L = GM.dachFlaechenListe(DA, 0); if (L.length) { const DF = GM.dach(doc, { ...d, fenster: [...L, ...L].map(x => ({ flaeche: x.k, breite: 780, hoehe: 1180, unterkante: d.bezug === 'boden' ? 900 : 300, mitte: null })) });
@@ -53,7 +55,8 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
   return out; }
 if (require.main !== module) module.exports = { pruef }; else {
 const formen = ['sattel', 'walm', 'pult', 'zelt'], befunde = []; let n = 0, mehr = 0;
-for (let s = START; s < START + ANZ; s++) { const u = umriss(s); if (!u) continue; const g = haus(u.p);
+for (let s = START; s < START + ANZ; s++) { const u = umriss(s); if (!u) continue; const wk = s % 4 === 3 ? ((s * 37) % 89 + 1) * Math.PI / 180 : 0; // jeder vierte Umriss schräg im Plan
+  const g = haus(wk ? u.p.map(([x, y]) => [Math.round(x * Math.cos(wk) - y * Math.sin(wk)), Math.round(x * Math.sin(wk) + y * Math.cos(wk))]) : u.p);
   const doc = { geschosse: [{ id: 'eg', name: 'EG', ...g, niveau_mm: 0, geschossHoehe_mm: 2800 }] }, U = GM.umrisse(doc.geschosse[0]);
   for (const form of formen) for (const bezug of ['decke', 'boden']) { const d = { form, neigung: [25, 38, 45][s % 3], first: s % 2 ? 'lang' : 'quer', kniestock: bezug === 'boden' ? 600 : (s % 5 ? 0 : 400), ueberTraufe: [0, 400, 600][s % 3], ueberOrtgang: [0, 300][s % 2], dicke: 280, bezug };
     const DA = GM.dach(doc, d); n++; if (DA && DA.teile.length > 1) mehr++; befunde.push(...pruef(doc, d, 'Umriss ' + s + ' (' + u.p.length + ' Ecken) ' + form + '/' + bezug, U)); } }

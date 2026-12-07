@@ -11,7 +11,8 @@ subprocess.run(['node', '-e', r"""
 global.GM = require('/home/claude/3d-tool/src/core.js'); const I = require('/home/claude/3d-tool/src/ifc.js'), fs = require('fs'), { baZufall } = require('/home/claude/3d-tool/tools/ba_zufall.js');
 const [anz, start, schritte] = JSON.parse(process.argv[1]), formen = ['sattel', 'walm', 'pult', 'zelt', 'flach', 'kein'];
 const { umriss, haus } = require('/home/claude/3d-tool/tools/umriss_zufall.js');
-for (let s = start; s < start + anz; s++) { const u = umriss(s); if (!u) continue; const g = haus(u.p);
+for (let s = start; s < start + anz; s++) { const u = umriss(s); if (!u) continue; const wk = s % 3 === 2 ? ((s * 41) % 89 + 1) * Math.PI / 180 : 0; // jeder dritte Umriss schräg im Plan
+  const g = haus(wk ? u.p.map(([x, y]) => [Math.round(x * Math.cos(wk) - y * Math.sin(wk)), Math.round(x * Math.sin(wk) + y * Math.cos(wk))]) : u.p);
   // eine Innenwand quer durch das Haus (zwei Räume), wenn möglich
   const xs = u.p.map(q => q[0]), xm = (Math.min(...xs) + Math.max(...xs)) / 2; let g2 = g;
   for (const form of ['sattel', 'walm', 'pult', 'zelt']) for (const bezug of ['boden', 'decke']) { const dach = { form, neigung: [25, 38, 45][s % 3], first: s % 2 ? 'lang' : 'quer', kniestock: bezug === 'boden' ? [600, 900, 1200][s % 3] : [0, 0, 500][s % 3], ueberTraufe: 400, ueberOrtgang: 300, dicke: 280, bezug };
