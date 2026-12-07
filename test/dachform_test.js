@@ -6,7 +6,8 @@
    3. jeder Punkt im Haus hat Dach über sich, keine Lücke innerhalb der Zonen,
    4. kein Überstand eines Teils liegt über dem Haus eines anderen (Überstände nur außen),
    5. jede Stufe im Dach über dem Haus, die höher ist als die Dachdicke, schließt eine Wand (kalter Dachraum),
-   6. Flächen sind eben, einfach (ohne Selbstschnitt), die Ebene aus allen Punkten (Newell) trifft sie.
+   6. Flächen sind eben, einfach (ohne Selbstschnitt), die Ebene aus allen Punkten (Newell) trifft sie,
+   7. Dachfenster (zwei je Fläche, freie Lage): als passend gemeldete liegen ganz auf der Fläche und in der Dachebene.
    node test/dachform_test.js [umrisse] [startwert] */
 global.GM = require('../src/core.js'); const GMIFC = require('../src/ifc.js'), assert = require('assert'), fs = require('fs'), { baZufall } = require('../tools/ba_zufall.js'), { umriss, haus } = require('../tools/umriss_zufall.js');
 const ANZ = +(process.argv[2] || 150), START = +(process.argv[3] || 1), t0 = Date.now();
@@ -41,6 +42,14 @@ function pruef(doc, d, wo, U) { const DA = GM.dach(doc, d); if (!DA) return [wo 
         for (const sg of [1, -1]) { const xo = x + nx * sg * 6, yo = y + ny * sg * 6, xi = x - nx * sg * 6, yi = y - ny * sg * 6; if (inP(q, xo, yo)) continue; const z2 = vis(xo, yo); if (z2 == null || z1 - dz <= Math.max(z2, zDecke) + 10) continue; // darunter schließt die Außenwand des Geschosses
           if (!kern.some(K => imZ(K, xi, yi))) continue; if (!wand(x, y, (z1 - dz + Math.max(z2, zDecke)) / 2)) { offen++; if (!ort) ort = ' (' + Math.round(x) + '/' + Math.round(y) + ' z ' + Math.round(z2) + '…' + Math.round(z1) + ')'; } } } }));
     if (offen) out.push(wo + ': ' + offen + ' offene Stufen im Dach' + ort); }
+  // Dachfenster auf jeder geneigten Fläche (freie Lage): passt eines, liegt es ganz auf der Fläche und überschneidet kein anderes
+  const L = GM.dachFlaechenListe(DA, 0); if (L.length) { const DF = GM.dach(doc, { ...d, fenster: [...L, ...L].map(x => ({ flaeche: x.k, breite: 780, hoehe: 1180, unterkante: d.bezug === 'boden' ? 900 : 300, mitte: null })) });
+    DF.fenster.filter(w => w.passt).forEach(w => { const q = DF.flaechen[w.flaeche], e = DF.ebenen[w.flaeche];
+      if (!w.ecken.every(c => inP(q, c[0], c[1]))) out.push(wo + ': Dachfenster ' + w.nr + ' als passend gemeldet, liegt aber nicht auf Fläche ' + w.flaeche);
+      if (w.ecken.some(c => Math.abs(zE(e, c[0], c[1]) - c[2]) > 2)) out.push(wo + ': Dachfenster ' + w.nr + ' nicht in der Dachebene');
+      // Überschneidung (Trennachsen im Grundriss), nicht gemeldet
+      const sep = (A, B) => [A, B].some(P => P.some((p, i) => { const r = P[(i + 1) % 4], nx = r[1] - p[1], ny = p[0] - r[0], pa = A.map(c => c[0] * nx + c[1] * ny), pb = B.map(c => c[0] * nx + c[1] * ny); return Math.max(...pa) <= Math.min(...pb) + 1 || Math.max(...pb) <= Math.min(...pa) + 1; }));
+      if (!w.ueberlappt && DF.fenster.some(v => v.nr < w.nr && v.flaeche === w.flaeche && v.passt && !sep(v.ecken, w.ecken))) out.push(wo + ': Dachfenster ' + w.nr + ' überschneidet ein anderes (nicht gemeldet)'); }); }
   return out; }
 const formen = ['sattel', 'walm', 'pult', 'zelt'], befunde = []; let n = 0, mehr = 0;
 for (let s = START; s < START + ANZ; s++) { const u = umriss(s); if (!u) continue; const g = haus(u.p);

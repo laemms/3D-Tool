@@ -24,7 +24,12 @@ with sync_playwright() as pw:
     def feld(sel, wo):
         for v in WERTE:
             if not pg.is_visible(sel) or pg.is_disabled(sel): return
-            pg.fill(sel, v); pg.press(sel, 'Enter'); pg.wait_for_timeout(60)
+            pg.fill(sel, v)  # abwechselnd Enter, Tab und Fokus weg (Klick daneben): „change“ beim Verlassen des Felds
+            k = WERTE.index(v) % 3
+            if k == 0: pg.press(sel, 'Enter')
+            elif k == 1: pg.press(sel, 'Tab')
+            else: pg.locator(sel).first.evaluate('el => el.blur()')
+            pg.wait_for_timeout(60)
             modell_ok(wo + ' ' + sel + ' = ' + repr(v))
             pg.keyboard.press('Control+z'); pg.wait_for_timeout(30)
     G = lambda js: pg.evaluate(f"(() => {{ const s = __gm.st, f = s.floors.find(x => x.id === s.fid), g = f.g, N = new Map(g.knoten.map(n => [n.id, n])); {js} }})()")
@@ -46,6 +51,12 @@ with sync_playwright() as pw:
     # Dach
     pg.keyboard.press('Escape'); pg.click('#panel [data-tab="dach"]'); pg.wait_for_timeout(150)
     for s in ['#d-neig', '#d-knie', '#d-ut', '#d-uo', '#d-dicke']: feld(s, 'Dach')
+    # Dachfenster: Maße und Lage
+    if not pg.is_disabled('#df-add'):
+        pg.click('#df-add'); pg.wait_for_timeout(150)
+        for s in ['#dfl [data-k="breite"]', '#dfl [data-k="hoehe"]', '#dfl [data-k="unterkante"]', '#dfl [data-k="mitte"]']: feld(s, 'Dachfenster')
+        r = pg.evaluate("(__gm.st.dach.fenster || []).map(w => [w.breite, w.hoehe, w.unterkante, w.mitte])"); print('Dachfenster nach Eingaben:', r)
+        if any(x is not None and not (isinstance(x, (int, float)) and abs(x) < 1e7) for w in r for x in w): F.append('Dachfenster-Werte unsinnig: ' + str(r))
     # Werkzeugleisten
     pg.click('#panel [data-tab="auswahl"]'); pg.click('#t-wall'); pg.wait_for_timeout(100)
     for v in WERTE:

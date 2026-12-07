@@ -155,7 +155,7 @@ kbd{font:inherit;font-size:12px;font-weight:600;padding:1px 6px;border:1px solid
 .stand{margin-top:22px;font-size:12px;color:var(--mute)}
 .pane h3.sub{font-size:14.5px;font-weight:700;margin:22px 0 4px}
 .nach h4{font-size:13.5px;font-weight:600;margin:14px 0 4px}.nach ul{margin:0;padding-left:18px;font-size:14px}.nach li{margin:3px 0}
-.df{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px 8px;padding:10px 0;border-bottom:1px solid var(--line)}.df select{grid-column:1/-1}.df label{font-size:12px;color:var(--mute);display:grid;gap:2px}.df input{width:100%;min-height:36px!important}.df .del{grid-column:1/-1;justify-self:start;min-height:32px!important;border:0!important;padding:0!important;color:var(--bad);background:none!important}
+.df{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px 8px;padding:10px 0;border-bottom:1px solid var(--line)}.df select{grid-column:1/-1}.df label{font-size:12px;color:var(--mute);display:grid;gap:2px}.df input{width:100%;min-height:36px!important}.df .dfw{grid-column:1/-1;margin:0;font-size:12px;color:var(--bad)}.df .del{grid-column:1/-1;justify-self:start;min-height:32px!important;border:0!important;padding:0!important;color:var(--bad);background:none!important}
 #df-add{margin-top:10px}
 dialog{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);color:var(--ink);max-width:420px;box-shadow:var(--lift);padding:20px}
 dialog::backdrop{background:rgba(10,16,13,.35)}
@@ -665,16 +665,23 @@ function draw2d() {
 /* ---------- Dach ---------- */
 const DF = [['d-form', 'form'], ['d-neig', 'neigung', 1, 75], ['d-first', 'first'], ['d-knie', 'kniestock', 10, 3000], ['d-ut', 'ueberTraufe', 10, 2000], ['d-uo', 'ueberOrtgang', 10, 2000], ['d-dicke', 'dicke', 10, 1000], ['d-bezug', 'bezug'], ['d-teile', 'teileModus']]; // [Feld, Schlüssel, Faktor, Höchstwert]
 /* Dachfenster (nur Modell und Nacharbeit-Liste; Raumtool übernimmt sie nicht) */
-function renderDachfenster() { const box = $('dfl'), d = st.dach || {}, fw = d.fenster || [];
+function renderDachfenster() { // ein Feld, das beim Neuzeichnen den Fokus verliert, meldet noch „change“: dann danach neu zeichnen statt mitten im Ersetzen
+  if (renderDachfenster.lauf) { renderDachfenster.nochmal = true; return; } renderDachfenster.lauf = true;
+  try { renderDachfensterJetzt(); } finally { renderDachfenster.lauf = false; } if (renderDachfenster.nochmal) { renderDachfenster.nochmal = false; setTimeout(renderDachfenster, 0); } }
+function renderDachfensterJetzt() { const box = $('dfl'), d = st.dach || {}, fw = d.fenster || [];
   const DA = st.pid ? dachC() : null, liste = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); $('df-add').disabled = !liste.length;
   if (!fw.length) { box.innerHTML = ''; return; }
   box.innerHTML = fw.map((w, i) => `<div class="df" data-i="${i}"><select data-k="flaeche" aria-label="Dachfläche">${liste.map(x => `<option value="${x.k}"${x.k === w.flaeche ? ' selected' : ''}>Dachfläche ${x.nr}: fällt nach ${x.richtung}, ${x.neigung}°, ${nf(x.flaeche_m2, 1)} m²</option>`).join('')}</select>
     <label>Breite cm<input data-k="breite" inputmode="decimal" value="${nfm((w.breite || 780) / 10)}"></label><label>Höhe cm<input data-k="hoehe" inputmode="decimal" value="${nfm((w.hoehe || 1180) / 10)}"></label>
     <label>Unterkante cm<input data-k="unterkante" inputmode="decimal" value="${nfm((w.unterkante == null ? 1000 : w.unterkante) / 10)}" title="über Rohfußboden des Dachgeschosses"></label><label>Mitte m<input data-k="mitte" inputmode="decimal" value="${w.mitte == null ? '' : nf(w.mitte / 1000, 2)}" placeholder="Mitte" title="Abstand von der Traufecke, leer = Mitte der Fläche"></label>
-    <button class="del" data-del="${i}">Dachfenster entfernen</button></div>`).join('');
+    ${(() => { const f = DA && (DA.fenster || []).find(x => x.nr === i + 1); return !f ? '<p class="dfw">Diese Dachfläche gibt es nicht mehr: Fläche wählen</p>' : !f.passt ? '<p class="dfw">Passt nicht ganz auf die Fläche (zu groß, zu hoch oder am Rand): Unterkante oder Mitte ändern</p>' : f.ueberlappt ? '<p class="dfw">Überschneidet ein anderes Dachfenster: Mitte oder Unterkante ändern</p>' : ''; })()}<button class="del" data-del="${i}">Dachfenster entfernen</button></div>`).join('');
   box.querySelectorAll('.df').forEach(row => { const i = +row.dataset.i;
     row.querySelectorAll('[data-k]').forEach(el => el.addEventListener('change', () => { const k = el.dataset.k, f = [...(st.dach.fenster || [])], w = { ...f[i] };
-      if (k === 'flaeche') w.flaeche = +el.value; else { const v = num(el.value); if (k === 'mitte') w.mitte = v == null ? null : Math.round(v * 1000); else if (v != null && v >= 0) w[k] = Math.round(v * 10); }
+      // Grenzen: Breite und Höhe 30–300 cm, Unterkante 0–10 m, Mitte 0–100 m; Unsinn wird verworfen
+      const GR = { breite: [300, 3000, 'Breite'], hoehe: [300, 3000, 'Höhe'], unterkante: [0, 10000, 'Unterkante'], mitte: [0, 100000, 'Mitte'] };
+      if (k === 'flaeche') w.flaeche = +el.value; else { const v = num(el.value), f = k === 'mitte' ? 1000 : 10, [lo, hi, name] = GR[k];
+        if (k === 'mitte' && v == null) w.mitte = null; else if (v != null && isFinite(v) && v >= 0) { const x = Math.round(v * f), y = Math.max(lo, Math.min(hi, x)); w[k] = y;
+          if (y !== x) $('saveinfo').textContent = 'Dachfenster: ' + name + ' ' + (y > x ? 'mindestens ' : 'höchstens ') + String(y / f).replace('.', ',') + (k === 'mitte' ? ' m' : ' cm') + '.'; } }
       f[i] = w; dachSet({ fenster: f }); })); });
   box.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { const f = [...(st.dach.fenster || [])]; f.splice(+b.dataset.del, 1); dachSet({ fenster: f }); }); }
 function dachSet(ch) { st.dach = { ...st.dach, ...ch, gesetzt: true }; st.dirty = true; scheduleSave(); renderDach(); renderDachfenster(); if (st.view === 'haus') draw3d(); else if (st.view === '2d') draw2d(); }
@@ -1052,7 +1059,10 @@ function setView(v) { st.view = v; if (v !== '2d') $('unter').hidden = true; $('
 function confirmBox(text) { return new Promise(res => { const d = $('dlg'); $('dlg-t').textContent = text; d.showModal(); const done = v => { d.close(); $('dlg-yes').onclick = $('dlg-no').onclick = null; res(v); }; $('dlg-yes').onclick = () => done(true); $('dlg-no').onclick = () => done(false); }); }
 $('proj').addEventListener('change', e => { if (st.dirty) save(); selectProject(e.target.value); });
 $('df-add').addEventListener('click', () => { const DA = dachC(), l = GM.dachFlaechenListe(DA, ((st.projects[st.pid] || {}).objekt || {}).nord); if (!l.length) return;
-  const best = l.find(x => /Süd/.test(x.richtung)) || l[0]; dachSet({ fenster: [...((st.dach || {}).fenster || []), { flaeche: best.k, breite: 780, hoehe: 1180, unterkante: 1000, mitte: null }] }); });
+  // Fläche, auf die das Fenster passt: zuerst Süden, dann die größte; sonst tiefere Unterkante
+  const alt = (st.dach || {}).fenster || [], ord = [...l.filter(x => /Süd/.test(x.richtung)), ...l.filter(x => !/Süd/.test(x.richtung)).sort((a, b) => b.flaeche_m2 - a.flaeche_m2)];
+  let neu = null; for (const uk of [1000, 800, 600, 400, 200, 0]) { for (const x of ord) { const w = { flaeche: x.k, breite: 780, hoehe: 1180, unterkante: uk, mitte: null }, D2 = GM.dach(docC(), { ...st.dach, fenster: [...alt, w] }), f = D2 && D2.fenster.find(y => y.nr === alt.length + 1); if (f && f.passt && !f.ueberlappt) { neu = w; break; } } if (neu) break; }
+  dachSet({ fenster: [...alt, neu || { flaeche: ord[0].k, breite: 780, hoehe: 1180, unterkante: 1000, mitte: null }] }); });
 document.querySelector('.tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
 $('panel-t').addEventListener('click', () => { const off = document.body.classList.toggle('nopanel'); $('panel-t').setAttribute('aria-pressed', !off); try { localStorage.setItem('gm.panel', off ? '0' : '1'); } catch (e) {} if (st.view === '2d') refresh(true); else frame(); });
 try { if (localStorage.getItem('gm.panel') === '0') { document.body.classList.add('nopanel'); $('panel-t').setAttribute('aria-pressed', 'false'); } } catch (e) {}
@@ -1107,7 +1117,7 @@ document.addEventListener('keydown', e => {
 });
 new ResizeObserver(() => { if (st.view === '2d') draw2d(); else frame(); }).observe($('fig'));
 window.addEventListener('pagehide', () => { if (st.dirty) save(); });
-window.__gm = { st, hit: p => hit(p), freeRect, frame, refresh: f => refresh(f), draw2d: () => draw2d(), draw3d: () => draw3d(), setView: v => setView(v), selectFloor: id => selectFloor(id), modelDoc: () => modelDoc() }; // für Oberflächentests
+window.__gm = { st, pruefC: () => pruefC(), hit: p => hit(p), freeRect, frame, refresh: f => refresh(f), draw2d: () => draw2d(), draw3d: () => draw3d(), setView: v => setView(v), selectFloor: id => selectFloor(id), modelDoc: () => modelDoc() }; // für Oberflächentests
 init();
 }
 </script>

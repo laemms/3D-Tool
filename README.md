@@ -296,6 +296,24 @@ Architekturplan (führend): Claude-Doc „BIM-Energieberater-Plattform – Archi
 - Test `test/dach_test.js` (in `npm test`): Beispielhaus ohne Befund, 400 Zufallsdächer höchstens 2 % mit Befund (vorher 353 von
   800; jetzt 6 von 400, Restfälle: schräge Ecke ohne eigenes Dachteil, Kleinstnische).
 
+### Dachfenster, Kehlbalkenlage, Schleppdach (07.12.2026)
+
+- Dachflächenfenster: Unterkante bezog sich beim kalten Dachraum auf den Boden des obersten Geschosses (Fenster lag unter der
+  Traufe) → Bezug ist der Boden des Dachraums. Ohne „Mitte“ sitzt das Fenster mittig im größten Bereich, in den es mit 10 cm Rand
+  passt (auch neben anderen Fenstern derselben Fläche); Flächen ohne waagrechte Traufkante gehen über die Höhenlinie. Jedes Fenster
+  meldet, ob es ganz auf seiner Fläche liegt: sonst Hinweis im Dach-Reiter und in der Prüfung, die IFC lässt es weg. Ebenso gemeldet:
+  Fläche gibt es nicht mehr (Dach geändert), Fenster überschneiden sich, Fenster auf Flachdach. „Dachfenster hinzufügen“ wählt eine
+  Fläche, auf die es passt (Süden zuerst, sonst die größte; nötigenfalls tiefere Unterkante). Eingaben begrenzt (Breite/Höhe
+  30–300 cm, Unterkante bis 10 m, Mitte bis 100 m); Neuzeichnen beim Verlassen eines Felds ohne Skriptfehler.
+- Kehlbalkenlage (oberste Decke im ausgebauten Dach) bei mehrteiligem Dach: vorher je Teilrechteck mit dessen Ebenen beschnitten –
+  in Kehlen und unter Pultdächern fehlte die Decke (Umriss 3: 1,5 statt 14,6 m²). Jetzt je sichtbarem Dachstück, dann vereint.
+- Schleppdach im Dachgeschoss nur, solange es an der Außenwand des Streifens noch 1 m über dem Boden liegt; sonst flacheres
+  Pultdach (vorher lag das Dach eines 4 m tiefen Streifens unter dem Fußboden, Raumvolumen IFC ≠ Flächenliste).
+- Giebel über einem niedrigeren Anbau ohne Spalt in einem Stück.
+- Neu `test/ifc_umriss_test.py [anzahl] [startwert]` (in `npm run test:ifc` mit 16): Rasterumrisse als Dachgeschoss, alle Formen,
+  Dachgeschoss und kalter Dachraum, IfcOpenShell: Schema, Körper, Raumvolumen = Flächenliste, Kehlbalkenlage = Fläche mit
+  Dachunterseite über Geschosshöhe. Lauf: 400 IFC fehlerfrei. `dachform_test` prüft zusätzlich Dachfenster (zwei je Fläche).
+
 ### Mehrteilige Dächer ohne Überschneidung (06.12.2026 nachts)
 
 - Auf den Bildern lagen Dachteile übereinander: Überstände ragten über das Nachbardach, ein Streifen (Pultdach) stand am Giebel des

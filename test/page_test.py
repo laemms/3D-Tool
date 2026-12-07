@@ -69,6 +69,11 @@ with sync_playwright() as pw:
     # Dach-Reiter: Traufe/First berechnet, Dachfenster-Liste mit Dachflächen (Zwischenspeicher liefert das Dachergebnis, nicht die Eingaben)
     pg.click('#panel [data-tab="dach"]'); pg.wait_for_timeout(150); di = pg.inner_text('#d-info'); print('Dach:', di[:80]); assert re.search(r'Traufe \d+,\d+ m, First \d+,\d+ m', di), di
     assert not pg.is_disabled('#df-add'), 'Dachfenster: keine Dachflächen'
+    # Dachfenster hinzufügen: landet auf einer Fläche, auf die es passt (keine Warnung); zu hohe Unterkante meldet „Passt nicht“, Prüfung ebenso
+    pg.click('#df-add'); pg.wait_for_timeout(200); assert pg.locator('#dfl .df').count() == 1 and pg.locator('#dfl .dfw').count() == 0, pg.inner_text('#dfl')
+    pg.fill('#dfl [data-k="unterkante"]', '900'); pg.dispatch_event('#dfl [data-k="unterkante"]', 'change'); pg.wait_for_timeout(250)
+    assert 'Passt nicht' in pg.inner_text('#dfl .dfw'), pg.inner_text('#dfl'); assert any('Dachfenster 1 liegt nicht ganz' in t for t in pg.evaluate('__gm.pruefC().map(x => x.text)')), 'Prüfung ohne Dachfenster-Meldung'
+    pg.click('#dfl .del'); pg.wait_for_timeout(200); assert pg.locator('#dfl .df').count() == 0; print('Dachfenster: Platz, Warnung, Prüfung ok')
     pg.click('#ifc'); pg.wait_for_timeout(500); print('IFC:', pg.inner_text('#saveinfo'), pg.evaluate('window.__files'))
     assert pg.evaluate('window.__files.length') == 4 and pg.evaluate('window.__files[3][2]').endswith('_Flaechen.csv') and pg.evaluate('window.__files[1][2]').endswith('_Gebaeudemodell.json') and pg.evaluate('window.__files[2][2]').endswith('_Raumtool_Nacharbeit.txt')
     pg.click('#panel [data-tab="pruefung"]'); pg.wait_for_timeout(200); ab = pg.inner_text('#ablauf'); print('Ablauf:', ab.replace('\n', ' | ')[:300]); assert 'Aktuell' in ab and 'Bestandsaufnahme übernommen' in ab, ab

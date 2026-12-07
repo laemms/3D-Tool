@@ -602,7 +602,9 @@
       if (T.typ === 'streifen') { const N = T.nb, pl = N.eb.reduce((m, e) => (e.a * T.mx[0] + e.b * T.mx[1] + e.c < m.a * T.mx[0] + m.b * T.mx[1] + m.c ? e : m)), steigt = pl.a * T.inw[0] + pl.b * T.inw[1] > 0.05;
         // am Giebel des Nachbarn: eigener Giebel, First senkrecht zur Kontaktkante (liegt nie über dem Nachbardach); sonst Schleppdach (ausgebaut) oder Flach-/Pultdach bis unter das Nachbardach
         const R = N.r, ax = T.kontakt[0] === 'y', innerhalb = ax ? r.x0 >= R.x0 - E && r.x1 <= R.x1 + E : r.y0 >= R.y0 - E && r.y1 <= R.y1 + E; // ragt der Streifen seitlich über den Nachbarn, läge ein eigener Giebel höher
-        if (!steigt && !N.typ && innerhalb) { T.typ = null; T.innen = T.kontakt; T.alongX = T.kontakt[0] === 'x'; } else T.typ = steigt && d.bezug === 'boden' ? 'schlepp' : 'pult'; }
+        if (!steigt && !N.typ && innerhalb) { T.typ = null; T.innen = T.kontakt; T.alongX = T.kontakt[0] === 'x'; }
+        else { T.typ = 'pult'; if (steigt && d.bezug === 'boden') { // Schleppdach nur, solange es an der Außenwand des Streifens noch 1 m über dem Boden liegt (sonst flacheres Pultdach)
+          const proj = T.kontakt[0] === 'x' ? r.x1 - r.x0 : r.y1 - r.y0, sl = Math.hypot(pl.a, pl.b); if (zb + 1000 <= zEb(N.eb, T.mx[0] - T.inw[0] * 100, T.mx[1] - T.inw[1] * 100) - proj * sl) T.typ = 'schlepp'; } } }
       const alongX = T.alongX, P = (a, b, z) => (alongX ? [a, b, z] : [b, a, z]);
       const A0 = alongX ? r.x0 : r.y0, A1 = alongX ? r.x1 : r.y1, B0 = alongX ? r.y0 : r.x0, B1 = alongX ? r.y1 : r.x1, bm = (B0 + B1) / 2;
       const k0 = T.innen === (alongX ? 'x0' : 'y0'), k1 = T.innen === (alongX ? 'x1' : 'y1'), a0e = k0 ? A0 - T.ext : A0, a1e = k1 ? A1 + T.ext : A1, in0 = k0 && !T.durch, in1 = k1 && !T.durch;
@@ -612,7 +614,7 @@
       else if (T.typ === 'pult') { // Hochkante nirgends über dem Nachbardach (an dessen Traufe also flach auf Traufhöhe)
         const hb0 = T.hoch === 'b0', N = T.nb.r, bk = hb0 ? B0 : B1, c0 = Math.max(A0, alongX ? N.x0 : N.y0), c1 = Math.min(A1, alongX ? N.x1 : N.y1); let zH = Infinity;
         for (let s = 0; s <= 20; s++) { const a = c0 + (c1 - c0) * s / 20, [x, y] = alongX ? [a, bk] : [bk, a]; zH = Math.min(zH, zEb(T.nb.eb, x, y)); }
-        const zLo = Math.min(ze, zH), sp = Math.max(0, Math.min(t, (zH - zLo) / Math.max(B1 - B0, 1)));
+        const zLo = d.bezug === 'boden' ? Math.min(zH, Math.max(zH - (B1 - B0) * t, zb + 1000)) : Math.min(ze, zH), sp = Math.max(0, Math.min(t, (zH - zLo) / Math.max(B1 - B0, 1))); // im Dachgeschoss: Außenwand mindestens 1 m hoch, soweit das Nachbardach reicht
         fl.push(box((a, b) => zLo + (hb0 ? B1 - b : b - B0) * sp)); }
       else if (d.form === 'flach') fl.push(box(() => ze));
       else if (d.form === 'pult') fl.push(box((a, b) => ze + (b - B0) * t));
@@ -689,7 +691,7 @@
       const unten = (x, y) => teile.reduce((m, T) => (deckt(T, x, y) ? Math.max(m, Math.min(...T.eb.map(e => e.a * x + e.b * y + e.c - e.dz))) : m), -Infinity);
       teile.forEach(T => { const reihe = T.alongX ? ['y0', 'y1', 'x0', 'x1'] : ['x0', 'x1', 'y0', 'y1'];
         T.kern.forEach(K => reihe.forEach(s => { const sax = s[0] === 'x', c = K[SI[s]], dir = s[1] === '0' ? -1 : 1, lo = sax ? K[1] : K[0], hi = sax ? K[3] : K[2], pt = (u, off) => (sax ? [c + dir * off, u] : [u, c + dir * off]);
-          const frei = aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p && u < q), us = new Set([lo + 0.5, hi - 0.5]);
+          const frei = aussen(K, s), istAussen = u => frei.some(([p, q]) => u > p - 1 && u < q + 1), /* ±1 mm: die Wand läuft ohne Spalt in den Giebel über einem Nachbarteil weiter */ us = new Set([lo + 0.5, hi - 0.5]);
           frei.forEach(([p, q]) => [p, q].forEach(u => { us.add(u - 0.5); us.add(u + 0.5); }));
           for (let p = 0; p < alleEb.length; p++) for (let q = p + 1; q < alleEb.length; q++) { const F = alleEb[p], G = alleEb[q];
             for (const dc of [F.c - G.c, (F.c - F.dz) - (G.c - G.dz), F.c - F.dz - G.c, F.c - G.c + G.dz]) { const da = F.a - G.a, db = F.b - G.b, u = sax ? (Math.abs(db) > 1e-12 ? -(da * c + dc) / db : NaN) : (Math.abs(da) > 1e-12 ? -(db * c + dc) / da : NaN); if (u > lo && u < hi) us.add(u); } }
@@ -712,18 +714,39 @@
     const wl = waende;
     /* Dachflächenfenster: auf Fläche k, Mitte längs der Traufe (ab erster Traufecke), Unterkante über Rohfußboden des obersten
        Geschosses (an der Dachunterseite gemessen), Breite × Höhe (Höhe entlang der Schräge) */
+    /* Dachflächenfenster: Bezug ist die Traufkante (tiefste waagrechte Kante der Fläche, „Mitte“ = Abstand von deren Ecke), sonst die
+       Höhenlinie durch den tiefsten Punkt. Unterkante über dem Boden des Dachraums. Ohne „Mitte“ sitzt das Fenster mittig im größten Bereich,
+       in den es passt; passt = ganz auf der Fläche (sonst meldet die Prüfung es, und die IFC lässt es weg). */
+    const belegt = new Map(); // je Fläche schon gesetzte Fenster [s0, s1, t0, t1]
     const fenster = d.form === 'flach' ? [] : (d.fenster || []).map((w, i) => { const k = w.flaeche | 0, q = flaechen[k], Eb = ebenen[k]; if (!q || !Eb) return null;
-      // Traufkante = tiefste waagrechte Kante der Fläche (bei beschnittenen Flächen nicht unbedingt die erste)
-      let ei = 0, ez = Infinity; q.forEach((c, j) => { const n2 = q[(j + 1) % q.length]; if (Math.abs(c[2] - n2[2]) < 2 && Math.hypot(n2[0] - c[0], n2[1] - c[1]) > 300 && (c[2] + n2[2]) / 2 < ez) { ez = (c[2] + n2[2]) / 2; ei = j; } });
-      const p0 = q[ei], p1 = q[(ei + 1) % q.length], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (L < 1) return null;
-      const e = [(p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L, 0]; let hd = [-e[1], e[0]]; if (Eb.a * hd[0] + Eb.b * hd[1] < 0) hd = [-hd[0], -hd[1]];
+      const g = Math.hypot(Eb.a, Eb.b); if (g < 0.02) return null; let hd = [Eb.a / g, Eb.b / g], e, p0, L;
+      let ei = -1, ez = Infinity; q.forEach((c, j) => { const n2 = q[(j + 1) % q.length]; if (Math.abs(c[2] - n2[2]) < 2 && Math.hypot(n2[0] - c[0], n2[1] - c[1]) > 300 && (c[2] + n2[2]) / 2 < ez) { ez = (c[2] + n2[2]) / 2; ei = j; } });
+      if (ei >= 0) { const a0 = q[ei], a1 = q[(ei + 1) % q.length]; L = Math.hypot(a1[0] - a0[0], a1[1] - a0[1]); p0 = a0; e = [(a1[0] - a0[0]) / L, (a1[1] - a0[1]) / L, 0]; hd = [-e[1], e[0]]; if (Eb.a * hd[0] + Eb.b * hd[1] < 0) hd = [-hd[0], -hd[1]]; }
+      else { e = [-hd[1], hd[0], 0]; const lo = q.reduce((m, c) => (c[2] < m[2] ? c : m)), ss = q.map(c => (c[0] - lo[0]) * e[0] + (c[1] - lo[1]) * e[1]), s0 = Math.min(...ss); p0 = [lo[0] + e[0] * s0, lo[1] + e[1] * s0, lo[2]]; L = Math.max(...ss) - s0; }
+      if (L < 1) return null;
       const sl = Eb.a * hd[0] + Eb.b * hd[1]; if (sl < 0.02) return null; const ca = 1 / Math.hypot(1, sl), uu = [hd[0] * ca, hd[1] * ca, sl * ca];
-      const B = Number(w.breite) || 780, Hh = Number(w.hoehe) || 1180, zTop = niv + (w.unterkante == null ? 1000 : Number(w.unterkante)) + Eb.dz, t0 = (zTop - p0[2]) / uu[2], m = w.mitte == null ? L / 2 : Number(w.mitte);
-      const at = (sx, tx) => [p0[0] + e[0] * sx + uu[0] * tx, p0[1] + e[1] * sx + uu[1] * tx, p0[2] + uu[2] * tx];
+      const lim = (v, lo, hi, def) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.max(lo, Math.min(hi, Number(v))) : def), B = lim(w.breite, 100, 5000, 780) || 780, Hh = lim(w.hoehe, 100, 5000, 1180) || 1180, zTop = zb + lim(w.unterkante, 0, 20000, 1000) + Eb.dz, z00 = Eb.a * p0[0] + Eb.b * p0[1] + Eb.c, t0 = (zTop - z00) / uu[2];
+      // Fläche in Fensterkoordinaten (s entlang der Traufe, t die Fläche hinauf)
+      const st = q.map(c => [(c[0] - p0[0]) * e[0] + (c[1] - p0[1]) * e[1], ((c[0] - p0[0]) * hd[0] + (c[1] - p0[1]) * hd[1]) / ca]);
+      const drin = (x, y) => { let c = false; for (let a = 0, b = st.length - 1; a < st.length; b = a++) { const [x1, y1] = st[a], [x2, y2] = st[b]; if ((y1 > y) !== (y2 > y) && x < (x2 - x1) * (y - y1) / (y2 - y1) + x1) c = !c; } return c; };
+      const passtBei = (m, rand = 0) => { const s0 = m - B / 2 - rand, s1 = m + B / 2 + rand, u0 = t0 - rand, u1 = t0 + Hh + rand;
+        if (![[s0, u0], [s1, u0], [s1, u1], [s0, u1]].every(([x, y]) => drin(x, y))) return false;
+        return !st.some(([x, y]) => x > s0 + 0.5 && x < s1 - 0.5 && y > u0 + 0.5 && y < u1 - 0.5) && !st.some(([x1, y1], j) => { const [x2, y2] = st[(j + 1) % st.length]; // Kante quer durchs Fenster
+          for (const y of [u0, u1]) if ((y1 - y) * (y2 - y) < 0) { const x = x1 + (x2 - x1) * (y - y1) / (y2 - y1); if (x > s0 + 0.5 && x < s1 - 0.5) return true; }
+          for (const x of [s0, s1]) if ((x1 - x) * (x2 - x) < 0) { const y = y1 + (y2 - y1) * (x - x1) / (x2 - x1); if (y > u0 + 0.5 && y < u1 - 0.5) return true; } return false; }); };
+      const vor = belegt.get(k) || [], frei = (m, rand = 0) => !vor.some(([a0, a1, b0, b1]) => m - B / 2 - rand < a1 && m + B / 2 + rand > a0 && t0 - rand < b1 && t0 + Hh + rand > b0);
+      const frei0 = w.mitte == null || !Number.isFinite(Number(w.mitte)); let m = frei0 ? L / 2 : Number(w.mitte);
+      if (frei0 && !(passtBei(m, 100) && frei(m, 100))) { // freie Lage: Mittelpunkte, an denen das Fenster mit 10 cm Rand passt, mittig im größten Bereich
+        const xs = st.map(c => c[0]), lo = Math.min(...xs), hi = Math.max(...xs), N = 200, ok = []; for (let j = 0; j <= N; j++) { const mm = lo + (hi - lo) * j / N; if (passtBei(mm, 100) && frei(mm, 100)) ok.push(j); }
+        let best = null; for (let j = 0; j < ok.length;) { let k2 = j; while (k2 + 1 < ok.length && ok[k2 + 1] === ok[k2] + 1) k2++; if (!best || k2 - j > best[1] - best[0]) best = [ok[j], ok[k2]]; j = k2 + 1; }
+        if (best) m = lo + (hi - lo) * (best[0] + best[1]) / 2 / N; }
+      const at = (sx, tx) => [p0[0] + e[0] * sx + uu[0] * tx, p0[1] + e[1] * sx + uu[1] * tx, z00 + uu[2] * tx];
       let n = [e[1] * uu[2] - e[2] * uu[1], e[2] * uu[0] - e[0] * uu[2], e[0] * uu[1] - e[1] * uu[0]]; if (n[2] < 0) n = n.map(v => -v);
-      return { id: w.id || 'df' + (i + 1), flaeche: k, breite: B, hoehe: Hh, e, u: uu, n, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
+      const ueberlappt = !frei(m); vor.push([m - B / 2, m + B / 2, t0, t0 + Hh]); belegt.set(k, vor);
+      return { id: w.id || 'df' + (i + 1), nr: i + 1, flaeche: k, breite: B, hoehe: Hh, e, u: uu, n, mitte: Math.round(m), passt: passtBei(m), ueberlappt, ecken: [at(m - B / 2, t0), at(m + B / 2, t0), at(m + B / 2, t0 + Hh), at(m - B / 2, t0 + Hh)], laenge: L }; }).filter(Boolean);
     return { form: d.form, bezug: d.bezug === 'boden' ? 'boden' : 'decke', ebenen, fenster, geschoss: top.id, dicke: dk, wanddicke: tw, flaechen: flaechen.map(f => f.map(R)), waende: wl.map(w => ({ name: w.name, pts: w.pts.map(R) })),
       teile: teile.map(T => { const zonen = T.zonen.map(Z => Z.map(Math.round)); return { rect: [T.r.x0, T.r.y0, T.r.x1, T.r.y1].map(Math.round), fp: [0, 1, 2, 3].map(k => (k < 2 ? Math.min : Math.max)(...zonen.map(Z => Z[k]))), zonen, kern: T.kern.map(Z => Z.map(Math.round)), first: T.alongX ? 'x' : 'y', innen: T.innen, typ: T.typ || null, ebenen: T.eb }; }),
+      stuecke: roh.map(({ e, q }) => ({ q: q.map(c => [c[0], c[1]]), e })), // sichtbare konvexe Stücke mit Ebene (Kehlbalkenlage)
       firsthoehe: Math.round(Math.max(...flaechen.flat().map(q => q[2]))), traufhoehe: Math.round(ze) };
   }
 
@@ -772,6 +795,6 @@
     for (const f of doc.geschosse || []) for (const r of roomsWithMeta(f, f.raeume)) { if (!r.we) continue; if (!m.has(r.we)) m.set(r.we, { we: r.we, raeume: [], flaeche_m2: 0 }); const e = m.get(r.we); e.raeume.push({ geschoss: f.name, name: r.name, flaeche_m2: r.flaeche_m2 }); e.flaeche_m2 += r.flaeche_m2; }
     return [...m.values()].sort((a, b) => a.we.localeCompare(b.we, 'de', { numeric: true })); }
 
-  const api = { wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, grenztNachtragen, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, innen, inPoly, ptsOf };
+  const api = { verschmelzen, wohneinheiten, weListe, istAllgemein, umrisse, dachFlaechenListe, dachTeile, dachUnten, dachStandard, dach, floorsFromBA, floorsFromSaved, grenztNachtragen, modelDoc, metaOf, stapeln, syncFromBA, geoKey, fixOpenings, hoehen, umriss, junctions, isHilf, MIN_RAUM, nodeCaps, hull, toSegs, rebuild, edit, roomsWithMeta, openingPoints, segProj, buildGraph, faces, innerContour, rooms, fromBestandsaufnahme, signedArea, centroid, innen, inPoly, ptsOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GM = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

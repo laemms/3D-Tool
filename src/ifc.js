@@ -202,11 +202,14 @@
         const cut = (poly, a, b, c) => { const out = []; poly.forEach((p0, i) => { const p1 = poly[(i + 1) % poly.length], v0 = a * p0[0] + b * p0[1] + c, v1 = a * p1[0] + b * p1[1] + c; if (v0 >= 0) out.push(p0); if ((v0 >= 0) !== (v1 >= 0)) { const t = v0 / (v0 - v1); out.push([p0[0] + (p1[0] - p0[0]) * t, p0[1] + (p1[1] - p0[1]) * t]); } }); return out; };
         let polys = [um];
         if (DA && DA.bezug === 'boden' && DA.geschoss === f.id && opts.dachSchnitt !== false) {
-          const mehr = DA.teile && DA.teile.length > 1, gruppen = mehr ? DA.teile.map(T => ({ r: T.rect, eb: T.ebenen })) : [{ r: null, eb: DA.ebenen }];
-          polys = gruppen.map(({ r, eb }) => { let q = um;
-            if (r) [[1, 0, -(r[0] - OFF[0])], [-1, 0, r[2] - OFF[0]], [0, 1, -(r[1] - OFF[1])], [0, -1, r[3] - OFF[1]]].forEach(h => { if (q.length >= 3) q = cut(q, ...h); });
-            for (const e of eb) if (q.length >= 3) q = cut(q, e.a, e.b, e.a * OFF[0] + e.b * OFF[1] + e.c - e.dz - elev[fi] - H);
-            return q; }); }
+          if (!(DA.teile && DA.teile.length > 1) || !DA.stuecke) polys = [DA.ebenen.reduce((q, e) => (q.length >= 3 ? cut(q, e.a, e.b, e.a * OFF[0] + e.b * OFF[1] + e.c - e.dz - elev[fi] - H) : q), um)];
+          else { /* mehrteilig: je sichtbares Stück des Dachs (konvex, eine Ebene) der Umriss im Stück, wo dessen Unterseite über der Decke liegt; dann vereint
+                    (vorher je Teilrechteck mit dessen Ebenen: in Kehlen fehlte die Decke unter dem höheren Anbaudach) */
+            const st = DA.stuecke.flatMap(({ q: P, e }) => { const pp = P.map(c => [c[0] - OFF[0], c[1] - OFF[1]]), sg = pp.reduce((s2, c, i) => { const d = pp[(i + 1) % pp.length]; return s2 + c[0] * d[1] - d[0] * c[1]; }, 0) > 0 ? 1 : -1;
+              let q = um; pp.forEach((a, i) => { const b = pp[(i + 1) % pp.length]; if (q.length >= 3) q = cut(q, -sg * (b[1] - a[1]), sg * (b[0] - a[0]), sg * ((b[1] - a[1]) * a[0] - (b[0] - a[0]) * a[1])); });
+              if (q.length >= 3) q = cut(q, e.a, e.b, e.a * OFF[0] + e.b * OFF[1] + e.c - e.dz - elev[fi] - H);
+              return q.length >= 3 && Math.abs(q.reduce((s2, c, i) => { const d = q[(i + 1) % q.length]; return s2 + c[0] * d[1] - d[0] * c[1]; }, 0)) > 2e3 ? [q] : []; });
+            polys = GM.verschmelzen(st, 2); } }
         polys.forEach((umK, pi) => {
         const kA = umK.length >= 3 ? Math.abs(umK.reduce((s2, c, i) => { const d = umK[(i + 1) % umK.length]; return s2 + c[0] * d[1] - d[0] * c[1]; }, 0)) / 2e6 : 0;
         if (kA <= 0.5) return; const sk = pi ? '|' + pi : '';
@@ -234,7 +237,8 @@
           PS(sl, 'Pset_SlabCommon', [['IsExternal', 'IFCBOOLEAN', B(true)], ['PitchAngle', 'IFCPLANEANGLEMEASURE', R(Math.acos(Math.min(1, Z[2])))]], 'dfc|' + f.id + '|' + k);
           PS(sl, 'Gebaeudemodell', [['Dachdicke gesamt (mm)', 'IFCREAL', R(DA.dicke)], ['Davon exportiert (mm)', 'IFCREAL', R(dEx)]], 'dfg|' + f.id + '|' + k);
           // Dachflächenfenster: Öffnung durch die Dachplatte (senkrecht zur Fläche), Fenster in der Plattenmitte
-          (DA.fenster || []).filter(w => w.flaeche === k).forEach(w => { const key = f.id + '|' + w.id, c0 = toI(w.ecken[0]), eI = nrm([w.e[0], -w.e[1], 0]), nI = nrm([w.n[0], -w.n[1], w.n[2]]), uI = nrm([w.u[0], -w.u[1], w.u[2]]);
+          // nur Fenster ganz auf der Fläche (sonst Meldung in der Prüfung)
+          (DA.fenster || []).filter(w => w.flaeche === k && w.passt !== false).forEach(w => { const key = f.id + '|' + w.id, c0 = toI(w.ecken[0]), eI = nrm([w.e[0], -w.e[1], 0]), nI = nrm([w.n[0], -w.n[1], w.n[2]]), uI = nrm([w.u[0], -w.u[1], w.u[2]]);
             const Zd = nI.map(v => -v), Yl = crs(Zd, eI), sg = dot3(Yl, uI) >= 0 ? 1 : -1, b = w.breite / 1000, h = w.hoehe / 1000, rect = [[0, 0], [b, 0], [b, sg * h], [0, sg * h]], th = dEx / 1000;
             /* Platzierung relativ zur Dachplatte (wie Öffnungen in Wänden) */
             const loc = v => [dot3(v, fr.X), dot3(v, fr.Y), dot3(v, fr.Z)], place = off => E(`IFCLOCALPLACEMENT(${pl},${E(`IFCAXIS2PLACEMENT3D(${P3(...loc(sub3(add3(c0, nI.map(v => v * off)), fr.O)))},${D3(...loc(Zd))},${D3(...loc(eI))})`)})`);
@@ -357,6 +361,13 @@
         for (const Q of zerlegen(r.kontur.map(q => [q[0] + o.dx, q[1] + o.dy]), dachLinien(DAx), 1)) for (const [x, y] of eckenUndMitte(Q)) mx = Math.max(mx, GM.dachUnten(DAx, x, y) - (ft.niveau_mm || 0));
         if (mx < 1500) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: '„' + r.name + (mx <= 5 ? '“ hat unter dem Dach keine Raumhöhe (im IFC mit voller lichter Höhe)' : '“ hat unter dem Dach höchstens ' + String(Math.round(mx / 10) / 100).replace('.', ',') + ' m Höhe') + ': Kniestock, Neigung oder Dachbezug prüfen', sel: { kind: 'room', mitte: r.mitte } }); }
       const wi = ft ? wandImDach(doc, DAx) : new Set(); if (wi.size) out.push({ lv: 'info', geschoss: ft.id, gname: ft.name, text: (wi.size === 1 ? 'Eine Wand liegt' : wi.size + ' Wände liegen') + ' ganz im Dachaufbau (Traufe ohne Kniestock): in der IFC ohne Wand, das Dach liegt dort auf dem Boden auf', sel: { kind: 'wall', id: [...wi][0] } }); } }
+    // Dachflächenfenster: ganz auf der Dachfläche, Fläche vorhanden
+    if (doc.dach && (doc.dach.fenster || []).length && doc.dach.form !== 'kein') { const DAf = GM.dach(doc, doc.dach); if (DAf) { const ft = fs.find(f => f.id === DAf.geschoss) || {}, da = new Set((DAf.fenster || []).map(w => w.nr));
+      if (DAf.form === 'flach') out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: 'Dachflächenfenster auf dem Flachdach werden nicht übernommen (Dachform ändern oder Fenster entfernen)', sel: null });
+      else doc.dach.fenster.forEach((w, i) => { const f = (DAf.fenster || []).find(x => x.nr === i + 1);
+        if (!da.has(i + 1)) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: 'Dachfenster ' + (i + 1) + ': die gewählte Dachfläche gibt es nicht mehr (Dach geändert) – unter Dach eine Fläche wählen', sel: null });
+        else if (!f.passt) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: 'Dachfenster ' + (i + 1) + ' liegt nicht ganz auf seiner Dachfläche (zu groß, zu hoch oder am Rand): Unterkante, Mitte oder Fläche ändern – in der IFC ohne dieses Fenster', sel: null });
+        else if (f.ueberlappt) out.push({ lv: 'warn', geschoss: ft.id, gname: ft.name, text: 'Dachfenster ' + (i + 1) + ' überschneidet ein anderes Dachfenster derselben Fläche: Mitte oder Unterkante ändern', sel: null }); }); } }
     // Doppelhaushälfte / Reihenhaus ohne Wand zum Nachbargebäude: Raumtool rechnete die Haustrennwand gegen Außenluft
     { const typ = String((doc.objekt || {}).typ || ''); if (/doppelhaus|reihen/i.test(typ) && fs.some(f => (f.waende || []).some(w => w.ext)) && !fs.some(f => (f.waende || []).some(w => w.ext && w.grenzt === 'nachbar')))
       out.push({ lv: 'warn', geschoss: null, gname: '', text: typ + ' ohne Wand zum Nachbargebäude: Haustrennwand wählen und „Angrenzung: Nachbargebäude“ setzen (sonst rechnet Raumtool gegen Außenluft)', sel: null }); }
